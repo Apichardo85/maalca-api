@@ -33,6 +33,10 @@ public interface ISupportService
     Task<SupportRequestTypeDto> UpsertTypeAsync(string? email, SupportTypeUpsertRequest request);
     Task<IReadOnlyList<SupportQuotaDto>> UpdateQuotasAsync(string? email, SupportQuotasUpdateRequest request);
 
+    /// <summary>Soporte intentó un cambio en rojo: marca la solicitud (si la hay) y avisa a los Owner. Nunca lanza por el push.</summary>
+    Task EscalateAsync(Guid affiliateId, Guid? ticketId, string? actorEmail, IReadOnlyList<string> details);
+    Task<SupportTicketDetailDto> ClearEscalationAsync(Guid ticketId, string? email);
+
     Task SubscribeAdminPushAsync(string adminUserId, AdminPushSubscribeRequest request);
     Task UnsubscribeAdminPushAsync(string endpoint);
 }

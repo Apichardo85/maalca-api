@@ -128,6 +128,7 @@ public class SupportService : ISupportService
             null or "" or "open" => q.Where(t => SupportStatuses.Open.Contains(t.Status)),
             "all" => q,
             "pending_weight" => q.Where(t => t.ProposedWeight != null),
+            "escalated" => q.Where(t => t.Escalated && SupportStatuses.Open.Contains(t.Status)),
             _ when SupportStatuses.All.Contains(status) => q.Where(t => t.Status == status),
             _ => throw new ArgumentException("Estado inválido."),
         };
@@ -148,7 +149,8 @@ public class SupportService : ISupportService
             me == null ? 0 : await open.CountAsync(t => t.AssignedAdminId == me),
             await open.CountAsync(t => t.AssignedAdminId == null),
             await open.CountAsync(t => t.DueAt != null && t.DueAt < now && t.Status != SupportStatuses.WaitingCustomer),
-            await _db.SupportTickets.CountAsync(t => t.ProposedWeight != null));
+            await _db.SupportTickets.CountAsync(t => t.ProposedWeight != null),
+            await open.CountAsync(t => t.Escalated));
 
         return new SupportOpsListDto(items.Select(ToSummary).ToList(), counts);
     }
@@ -359,6 +361,11 @@ public class SupportService : ISupportService
         type.Weight = request.IsQuote ? 0 : request.Weight;
         type.SortOrder = request.SortOrder;
         type.Active = request.Active;
+        var level = (request.ImpactLevel ?? "green").Trim().ToLowerInvariant();
+        if (level is not ("green" or "yellow" or "red")) throw new ArgumentException("Nivel de impacto inválido.");
+        type.ImpactLevel = level;
+        if (request.EstimatedTokens is < 0 or > 10_000_000) throw new ArgumentException("Tokens estimados fuera de rango.");
+        type.EstimatedTokens = request.EstimatedTokens ?? 0;
         type.UpdatedAt = DateTime.UtcNow;
         type.UpdatedBy = email;
         await _db.SaveChangesAsync();
@@ -388,6 +395,42 @@ public class SupportService : ISupportService
         }
         await _db.SaveChangesAsync();
         return (await GetCatalogAsync()).Quotas;
+    }
+
+    // ── Escaladas (Fase 3: cambio en ROJO intentado por soporte) ──
+
+    public async Task EscalateAsync(Guid affiliateId, Guid? ticketId, string? actorEmail, IReadOnlyList<string> details)
+    {
+        var text = string.Join("; ", details);
+        SupportTicket? ticket = ticketId.HasValue
+            ? await _db.SupportTickets.FirstOrDefaultAsync(t => t.Id == ticketId.Value && t.AffiliateId == affiliateId)
+            : null;
+        var affiliateName = await _db.Affiliates.Where(a => a.Id == affiliateId).Select(a => a.Name).FirstOrDefaultAsync() ?? "negocio";
+
+        if (ticket != null)
+        {
+            ticket.Escalated = true;
+            ticket.EscalatedAt = DateTime.UtcNow;
+            ticket.Priority = SupportPriorities.High;
+            AddSystemMessage(ticket, $"ESCALADA: {actorEmail ?? "soporte"} intentó un cambio en ROJO que no se guardó: {text}. Lo aprueba o lo hace el admin.");
+            Touch(ticket, actorEmail);
+            await _db.SaveChangesAsync();
+        }
+
+        var owners = await _db.PlatformAdmins.AsNoTracking().Where(a => a.Role == PlatformAdminRole.Owner).Select(a => a.Id).ToArrayAsync();
+        var title = ticket != null ? $"Escalada #{ticket.Number} · {affiliateName}" : $"Cambio en rojo bloqueado · {affiliateName}";
+        await PushToAdminsAsync(owners, title, $"{actorEmail ?? "Soporte"}: {Short(text)}", ticket?.Id ?? Guid.Empty, "escalated");
+    }
+
+    public async Task<SupportTicketDetailDto> ClearEscalationAsync(Guid ticketId, string? email)
+    {
+        var ticket = await LoadAsync(ticketId);
+        if (!ticket.Escalated) return await GetAsync(ticket.Id);
+        ticket.Escalated = false;
+        AddSystemMessage(ticket, $"Escalada atendida por {email ?? "el admin"}.");
+        Touch(ticket, email);
+        await _db.SaveChangesAsync();
+        return await GetAsync(ticket.Id);
     }
 
     // ── Push de colaboradores ──
@@ -513,8 +556,20 @@ public class SupportService : ISupportService
             .Select(m => new SupportMessageDto(m.Id, m.AuthorKind, m.AuthorEmail, m.Body, m.Internal, m.CreatedAt))
             .ToListAsync();
         var usage = await GetUsageAsync(t.AffiliateId);
+
+        // Gasto real de IA del negocio este mes (AgentJob), para decidir antes de pedir otro comercial.
+        var monthStart = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+        var ai = await _db.Set<AgentJob>().AsNoTracking()
+            .Where(j => j.AffiliateId == t.AffiliateId && j.CreatedAt >= monthStart)
+            .GroupBy(_ => 1)
+            .Select(g => new { Tokens = g.Sum(j => (long)j.TokensInput + j.TokensOutput), Cost = g.Sum(j => j.CostUsd) })
+            .FirstOrDefaultAsync();
+        var typeLevel = t.RequestType?.ImpactLevel ?? "green";
+        var impact = new SupportImpactDto(typeLevel, LevelNoteEs(typeLevel), t.RequestType?.EstimatedTokens ?? 0,
+            ai?.Tokens ?? 0, ai?.Cost ?? 0m, t.Escalated, t.EscalatedAt);
+
         return new SupportTicketDetailDto(ToSummary(t), t.Description, t.ContextModule, t.ContextPath, t.RequestedByEmail,
-            includeInternal ? t.ProposedWeightBy : null, t.FirstResponseAt, t.ResolvedAt, messages, usage);
+            includeInternal ? t.ProposedWeightBy : null, t.FirstResponseAt, t.ResolvedAt, messages, usage, impact);
     }
 
     private IQueryable<SupportTicket> SummaryQuery() =>
@@ -573,7 +628,7 @@ public class SupportService : ISupportService
             var payload = new
             {
                 subscriptions = subs.Select(s => new { endpoint = s.Endpoint, p256dh = s.P256dh, auth = s.Auth, lang = s.Lang }),
-                message = new { type = $"support-{kind}", title, body, titleEn = title, bodyEn = body, path = $"/ops/soporte/{ticketId}" },
+                message = new { type = $"support-{kind}", title, body, titleEn = title, bodyEn = body, path = ticketId == Guid.Empty ? "/ops/soporte" : $"/ops/soporte/{ticketId}" },
             };
 
             var client = _httpClientFactory.CreateClient();
@@ -608,13 +663,21 @@ public class SupportService : ISupportService
     }
 
     private static SupportRequestTypeDto ToDto(SupportRequestType t) =>
-        new(t.Id, t.Key, t.NameEs, t.NameEn, t.DescEs, t.DescEn, t.Weight, t.IsQuote, t.SortOrder, t.Active);
+        new(t.Id, t.Key, t.NameEs, t.NameEn, t.DescEs, t.DescEn, t.Weight, t.IsQuote, t.SortOrder, t.Active, t.ImpactLevel, t.EstimatedTokens);
+
+    private static string LevelNoteEs(string level) => level switch
+    {
+        "red" => "Rojo: lo aprueba o lo hace el admin. Si soporte intenta guardarlo, se bloquea y se escala solo.",
+        "yellow" => "Amarillo: confirma con el cliente antes de dar por resuelta la solicitud.",
+        _ => "Verde: lo resuelve soporte.",
+    };
 
     private static SupportTicketSummaryDto ToSummary(SupportTicket t) => new(
         t.Id, t.Number, t.AffiliateId, t.Affiliate?.Name ?? "", t.Affiliate?.Slug,
         t.RequestType?.Key ?? "", t.RequestType?.NameEs ?? "", t.RequestType?.NameEn ?? "",
         t.Subject, t.Status, t.Priority, t.Weight, t.IsQuote, t.OverQuota, t.Channel,
-        t.AssignedAdminId, t.AssignedAdmin?.Email, t.ProposedWeight, t.DueAt, t.CreatedAt, t.LastActivityAt);
+        t.AssignedAdminId, t.AssignedAdmin?.Email, t.ProposedWeight, t.DueAt, t.CreatedAt, t.LastActivityAt,
+        t.RequestType?.ImpactLevel ?? "green", t.Escalated);
 
     private static string PeriodOf(DateTime utc) => utc.ToString("yyyy-MM");
 

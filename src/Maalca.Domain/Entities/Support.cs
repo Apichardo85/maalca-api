@@ -66,6 +66,10 @@ public class SupportTicket : AuditableEntity
     public DateTime? ResolvedAt { get; set; }
     public DateTime LastActivityAt { get; set; } = DateTime.UtcNow;
 
+    /// <summary>Soporte intentó un cambio en ROJO (ver ImpactRegistry): espera al admin. El admin lo quita al atenderlo.</summary>
+    public bool Escalated { get; set; }
+    public DateTime? EscalatedAt { get; set; }
+
     public Affiliate? Affiliate { get; set; }
     public SupportRequestType? RequestType { get; set; }
     public PlatformAdmin? AssignedAdmin { get; set; }
@@ -105,6 +109,11 @@ public class SupportRequestType : AuditableEntity
     public bool IsQuote { get; set; }
     public int SortOrder { get; set; }
     public bool Active { get; set; } = true;
+
+    /// <summary>Nivel de impacto típico de este tipo: "green" | "yellow" | "red" (ver ImpactRegistry).</summary>
+    public string ImpactLevel { get; set; } = "green";
+    /// <summary>Tokens de IA que suele gastar (ej. un comercial). 0 = no usa IA.</summary>
+    public int EstimatedTokens { get; set; }
 }
 
 /// <summary>

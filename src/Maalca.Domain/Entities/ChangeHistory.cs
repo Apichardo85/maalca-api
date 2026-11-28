@@ -28,6 +28,9 @@ public class ChangeSet : BaseEntity
     /// <summary>ChangeSet que lo revirtió.</summary>
     public Guid? RevertedByChangeSetId { get; set; }
 
+    /// <summary>Nivel de impacto del guardado (el más alto de lo que tocó): "green" | "yellow" | "red".</summary>
+    public string ImpactLevel { get; set; } = "green";
+
     public List<ChangeRecord> Records { get; set; } = new();
 }
 

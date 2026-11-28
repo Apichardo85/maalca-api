@@ -202,7 +202,37 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
+// Mapa de impacto obligatorio: toda entidad [Versioned] debe declarar su impacto; si falta, el API no arranca
+// (y el CI de arranque en frío queda rojo). Ver Domain/Impact/ImpactRegistry.cs.
+Maalca.Domain.Impact.ImpactRegistry.Validate(typeof(Maalca.Domain.Entities.Affiliate).Assembly.GetTypes());
+
 app.UseResponseCompression();
+
+// Soporte intentó un cambio en ROJO: el guardado no ocurrió (lo frenó ChangeHistoryInterceptor). Se marca la
+// solicitud como escalada, se avisa al admin y se responde 409 con el detalle.
+app.Use(async (ctx, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (Maalca.Infrastructure.Data.ChangeHistory.ImpactEscalationException ex)
+    {
+        if (ctx.Response.HasStarted) throw;
+        try
+        {
+            using var escalationScope = ctx.RequestServices.CreateScope();
+            var support = escalationScope.ServiceProvider.GetRequiredService<ISupportService>();
+            await support.EscalateAsync(ex.AffiliateId, ex.SupportTicketId, ctx.User.FindFirst("email")?.Value, ex.Details);
+        }
+        catch (Exception logEx)
+        {
+            app.Logger.LogWarning(logEx, "[Impact] No se pudo registrar la escalada");
+        }
+        ctx.Response.StatusCode = StatusCodes.Status409Conflict;
+        await ctx.Response.WriteAsJsonAsync(new { error = new { code = "ESCALATED", message = ex.Message + " " + string.Join("; ", ex.Details), details = ex.Details } });
+    }
+});
 
 // Configure the HTTP request pipeline
 app.UseSwagger();

@@ -1826,6 +1826,7 @@ public class AppDbContext : DbContext
             entity.Property(e => e.NameEn).IsRequired().HasMaxLength(80);
             entity.Property(e => e.DescEs).HasMaxLength(300);
             entity.Property(e => e.DescEn).HasMaxLength(300);
+            entity.Property(e => e.ImpactLevel).IsRequired().HasMaxLength(10);
         });
 
         modelBuilder.Entity<SupportPlanQuota>(entity =>
@@ -1855,6 +1856,7 @@ public class AppDbContext : DbContext
             entity.Property(e => e.ActorUserId).HasMaxLength(64);
             entity.Property(e => e.ActorEmail).HasMaxLength(256);
             entity.Property(e => e.ActorKind).IsRequired().HasMaxLength(10);
+            entity.Property(e => e.ImpactLevel).IsRequired().HasMaxLength(10);
             entity.Property(e => e.RevertedBy).HasMaxLength(256);
             entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne<SupportTicket>().WithMany().HasForeignKey(e => e.SupportTicketId).OnDelete(DeleteBehavior.SetNull);

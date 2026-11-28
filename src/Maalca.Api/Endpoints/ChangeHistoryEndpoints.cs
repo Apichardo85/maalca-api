@@ -1,6 +1,9 @@
 using Maalca.Application.Common.DTOs;
 using Maalca.Application.Common.Interfaces;
+using System.Reflection;
 using Maalca.Application.Services;
+using Maalca.Domain.Common;
+using Maalca.Domain.Impact;
 
 namespace Maalca.Api.Endpoints;
 
@@ -31,8 +34,35 @@ public static class ChangeHistoryEndpoints
         app.MapGet("/api/ops/support/tickets/{ticketId:guid}/changes", (HttpContext ctx, IChangeHistoryService svc, Guid ticketId) =>
             Ops(ctx, () => svc.ListForTicketAsync(ticketId)));
 
+        // Mapa de impacto (referencia para soporte): qué implica cambiar cada dato y dónde se ve.
+        app.MapGet("/api/ops/support/impact-map", (HttpContext ctx) =>
+            Ops(ctx, () => Task.FromResult(ImpactMap())));
+
         app.MapPost("/api/ops/changes/{changeSetId:guid}/revert", (HttpContext ctx, IChangeHistoryService svc, Guid changeSetId, RevertChangeSetRequest? body) =>
             Ops(ctx, () => svc.RevertAsync(changeSetId, null, Email(ctx), body?.Force == true)));
+    }
+
+    private static IReadOnlyList<ImpactEntityDto> ImpactMap()
+    {
+        static ImpactRuleDto Rule(ImpactRule r) =>
+            new(Maalca.Infrastructure.Data.ChangeHistory.ChangeHistoryInterceptor.LevelKey(r.Level), r.SurfacesEs, r.SurfacesEn, r.NoteEs, r.NoteEn);
+
+        var labels = typeof(Maalca.Domain.Entities.Affiliate).Assembly.GetTypes()
+            .Select(t => (t.Name, Attr: t.GetCustomAttribute<VersionedAttribute>(inherit: false)))
+            .Where(x => x.Attr != null)
+            .GroupBy(x => x.Name)
+            .ToDictionary(g => g.Key, g => g.First().Attr!);
+
+        return ImpactRegistry.Map
+            .Select(kv => new ImpactEntityDto(
+                kv.Key,
+                labels.TryGetValue(kv.Key, out var l) ? l.LabelEs : kv.Key,
+                labels.TryGetValue(kv.Key, out var l2) ? l2.LabelEn : kv.Key,
+                Rule(kv.Value.Default),
+                kv.Value.Fields.OrderByDescending(f => f.Value.Level).ThenBy(f => f.Key)
+                    .Select(f => new ImpactFieldDto(f.Key, Rule(f.Value))).ToList()))
+            .OrderBy(e => e.LabelEs)
+            .ToList();
     }
 
     private static string? Email(HttpContext ctx) => ctx.User.FindFirst("email")?.Value;

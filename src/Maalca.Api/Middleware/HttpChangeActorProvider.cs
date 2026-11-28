@@ -32,6 +32,8 @@ public sealed class HttpChangeActorProvider : IChangeActorProvider
         Guid? active = Guid.TryParse(user.FindFirst("active_affiliate_id")?.Value, out var a) ? a : null;
         Guid? ticket = impersonating && Guid.TryParse(user.FindFirst("support_ticket_id")?.Value, out var t) ? t : null;
 
-        return new ChangeActor(sub, string.IsNullOrEmpty(email) ? null : email, kind, active, ticket);
+        var isOwner = isAdmin && user.FindFirst("platform_role")?.Value == "Owner";
+
+        return new ChangeActor(sub, string.IsNullOrEmpty(email) ? null : email, kind, active, ticket, isOwner);
     }
 }

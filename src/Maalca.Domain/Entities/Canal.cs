@@ -13,7 +13,7 @@ public class Canal : AuditableEntity
     public string EnlaceGenerado { get; set; } = string.Empty;
     public string? NombreVisible { get; set; }
     public bool Verificado { get; set; } = false;
-    public string? OauthRef { get; set; }
+    [NotVersioned] public string? OauthRef { get; set; }
     public int Orden { get; set; } = 0;
     public bool Activo { get; set; } = true;
 

@@ -12,7 +12,9 @@ public record SupportRequestTypeDto(
     int Weight,
     bool IsQuote,
     int SortOrder,
-    bool Active);
+    bool Active,
+    string ImpactLevel,
+    int EstimatedTokens);
 
 /// <summary>Consumo del mes de un negocio. Plan: "starter" | "growth" | "professional".</summary>
 public record SupportUsageDto(
@@ -53,7 +55,9 @@ public record SupportTicketSummaryDto(
     int? ProposedWeight,
     DateTime? DueAt,
     DateTime CreatedAt,
-    DateTime LastActivityAt);
+    DateTime LastActivityAt,
+    string TypeImpactLevel,
+    bool Escalated);
 
 public record SupportTicketDetailDto(
     SupportTicketSummaryDto Ticket,
@@ -65,9 +69,13 @@ public record SupportTicketDetailDto(
     DateTime? FirstResponseAt,
     DateTime? ResolvedAt,
     IReadOnlyList<SupportMessageDto> Messages,
-    SupportUsageDto Usage);
+    SupportUsageDto Usage,
+    SupportImpactDto Impact);
 
-public record SupportTicketCountsDto(int New, int InProgress, int WaitingCustomer, int Mine, int Unassigned, int Overdue, int PendingWeight);
+/// <summary>Impacto de la solicitud: nivel típico del tipo, gasto de IA estimado y real del negocio este mes.</summary>
+public record SupportImpactDto(string TypeLevel, string? TypeNoteEs, int EstimatedTokens, long AiTokensThisMonth, decimal AiCostUsdThisMonth, bool Escalated, DateTime? EscalatedAt);
+
+public record SupportTicketCountsDto(int New, int InProgress, int WaitingCustomer, int Mine, int Unassigned, int Overdue, int PendingWeight, int Escalated);
 
 public record SupportOpsListDto(IReadOnlyList<SupportTicketSummaryDto> Items, SupportTicketCountsDto Counts);
 
@@ -105,7 +113,9 @@ public record SupportTypeUpsertRequest(
     int Weight,
     bool IsQuote,
     int SortOrder,
-    bool Active);
+    bool Active,
+    string? ImpactLevel,
+    int? EstimatedTokens);
 
 public record SupportQuotasUpdateRequest(IReadOnlyList<SupportQuotaDto> Quotas);
 
@@ -126,7 +136,12 @@ public record ChangeRecordDto(
     Guid EntityId,
     string? EntityName,
     string Operation,
-    IReadOnlyList<ChangeFieldDto> Fields);
+    IReadOnlyList<ChangeFieldDto> Fields,
+    string ImpactLevel,
+    IReadOnlyList<string> SurfacesEs,
+    IReadOnlyList<string> SurfacesEn,
+    string? NoteEs,
+    string? NoteEn);
 
 public record ChangeSetDto(
     Guid Id,
@@ -139,9 +154,16 @@ public record ChangeSetDto(
     Guid? RevertOfChangeSetId,
     DateTime? RevertedAt,
     string? RevertedBy,
+    string ImpactLevel,
     IReadOnlyList<ChangeRecordDto> Records);
 
 /// <summary>Conflicts: lo que NO se revirtió porque alguien lo cambió después (o ya no existe).</summary>
 public record RevertResultDto(bool Reverted, int Applied, IReadOnlyList<string> Conflicts, ChangeSetDto ChangeSet);
 
 public record RevertChangeSetRequest(bool? Force);
+
+// ── Mapa de impacto (Fase 3) ──
+
+public record ImpactRuleDto(string Level, IReadOnlyList<string> SurfacesEs, IReadOnlyList<string> SurfacesEn, string? NoteEs, string? NoteEn);
+public record ImpactFieldDto(string Field, ImpactRuleDto Rule);
+public record ImpactEntityDto(string EntityType, string LabelEs, string LabelEn, ImpactRuleDto Default, IReadOnlyList<ImpactFieldDto> Fields);

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Maalca.Application.Common.DTOs;
 using Maalca.Application.Common.Interfaces;
 using Maalca.Domain.Entities;
+using Maalca.Domain.Impact;
 using Maalca.Infrastructure.Data;
 using Maalca.Infrastructure.Data.ChangeHistory;
 using Microsoft.EntityFrameworkCore;
@@ -162,12 +163,21 @@ public class ChangeHistoryService : IChangeHistoryService
         return sets.Select(s => new ChangeSetDto(
             s.Id, s.AffiliateId, s.CreatedAt, s.ActorEmail, s.ActorKind,
             s.SupportTicketId, s.SupportTicketId.HasValue && numbers.TryGetValue(s.SupportTicketId.Value, out var n) ? n : (int?)null,
-            s.RevertOfChangeSetId, s.RevertedAt, s.RevertedBy,
+            s.RevertOfChangeSetId, s.RevertedAt, s.RevertedBy, s.ImpactLevel,
             s.Records.OrderBy(r => r.CreatedAt).Select(r =>
             {
                 var info = types.TryGetValue(r.EntityType, out var t) ? ChangeHistoryInterceptor.VersionedInfo(t.ClrType) : null;
+                var fields = Fields(r);
+                var touched = Parse(r.AfterJson ?? r.BeforeJson).Keys.ToList();
+                var level = ImpactRegistry.LevelOf(r.EntityType, r.Operation, touched);
+                // La regla más alta entre los campos tocados explica el nivel (dónde se ve y por qué).
+                var rule = r.Operation != "modified"
+                    ? ImpactRegistry.RuleFor(r.EntityType, null)
+                    : touched.Select(f => ImpactRegistry.RuleFor(r.EntityType, f)).Where(x => x != null)
+                        .OrderByDescending(x => x!.Level).FirstOrDefault() ?? ImpactRegistry.RuleFor(r.EntityType, null);
                 return new ChangeRecordDto(r.Id, r.EntityType, info?.LabelEs ?? r.EntityType, info?.LabelEn ?? r.EntityType,
-                    r.EntityId, r.EntityName, r.Operation, Fields(r));
+                    r.EntityId, r.EntityName, r.Operation, fields, ChangeHistoryInterceptor.LevelKey(level),
+                    rule?.SurfacesEs ?? Array.Empty<string>(), rule?.SurfacesEn ?? Array.Empty<string>(), rule?.NoteEs, rule?.NoteEn);
             }).ToList())).ToList();
     }
 

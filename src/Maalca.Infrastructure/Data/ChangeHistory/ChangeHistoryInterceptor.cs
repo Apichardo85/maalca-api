@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text.Json;
 using Maalca.Domain.Common;
 using Maalca.Domain.Entities;
+using Maalca.Domain.Impact;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -13,7 +14,27 @@ namespace Maalca.Infrastructure.Data.ChangeHistory;
 /// <summary>Quién está guardando. Lo resuelve la API desde los claims del request; null = sistema (workers, arranque).</summary>
 /// <param name="Kind">"owner" | "team" | "support".</param>
 /// <param name="ActiveAffiliateId">Negocio activo del request: el ticket solo se liga a cambios de ESE negocio.</param>
-public sealed record ChangeActor(string UserId, string? Email, string Kind, Guid? ActiveAffiliateId, Guid? SupportTicketId);
+/// <param name="IsPlatformOwner">Owner de MaalCa: puede aplicar cambios en rojo.</param>
+public sealed record ChangeActor(string UserId, string? Email, string Kind, Guid? ActiveAffiliateId, Guid? SupportTicketId, bool IsPlatformOwner = false);
+
+/// <summary>
+/// Un colaborador de soporte (no Owner) intentó guardar un cambio en ROJO. El guardado NO ocurre; la API
+/// responde 409 y marca la solicitud como escalada (ver el manejador en Program.cs).
+/// </summary>
+public sealed class ImpactEscalationException : Exception
+{
+    public ImpactEscalationException(Guid affiliateId, Guid? supportTicketId, IReadOnlyList<string> details)
+        : base("Este cambio es de nivel rojo: lo aprueba el admin. Quedó escalado.")
+    {
+        AffiliateId = affiliateId;
+        SupportTicketId = supportTicketId;
+        Details = details;
+    }
+
+    public Guid AffiliateId { get; }
+    public Guid? SupportTicketId { get; }
+    public IReadOnlyList<string> Details { get; }
+}
 
 public interface IChangeActorProvider
 {
@@ -95,6 +116,13 @@ public sealed class ChangeHistoryInterceptor : SaveChangesInterceptor
 
     private void Capture(DbContext? context)
     {
+        ImpactEscalationException? escalation = null;
+        CaptureCore(context, ref escalation);
+        if (escalation != null) throw escalation;
+    }
+
+    private void CaptureCore(DbContext? context, ref ImpactEscalationException? escalation)
+    {
         if (context == null) return;
         try
         {
@@ -114,6 +142,7 @@ public sealed class ChangeHistoryInterceptor : SaveChangesInterceptor
             var actor = SafeActor();
             var scope = ChangeHistoryScope.Current;
             var sets = new Dictionary<Guid, ChangeSet>();
+            var notable = new List<(ChangeSet Set, ImpactLevel Level, string Text)>();
 
             foreach (var entry in entries)
             {
@@ -158,6 +187,17 @@ public sealed class ChangeHistoryInterceptor : SaveChangesInterceptor
                     sets[affiliateId.Value] = set;
                 }
 
+                var touched = (after ?? before)!.Keys;
+                var level = ImpactRegistry.LevelOf(entry.Metadata.ClrType.Name, operation, touched);
+                if (level > ParseLevel(set.ImpactLevel)) set.ImpactLevel = LevelKey(level);
+                if (level >= ImpactLevel.Yellow)
+                {
+                    var label = VersionedInfo(entry.Metadata.ClrType)?.LabelEs ?? entry.Metadata.ClrType.Name;
+                    var name = NameOf(entry);
+                    var fieldsText = operation == "modified" ? $" ({string.Join(", ", touched)})" : "";
+                    notable.Add((set, level, $"{label}{(name != null ? $" «{name}»" : "")}: {OperationEs(operation)}{fieldsText}"));
+                }
+
                 set.Records.Add(new ChangeRecord
                 {
                     ChangeSetId = set.Id,
@@ -170,10 +210,35 @@ public sealed class ChangeHistoryInterceptor : SaveChangesInterceptor
                 });
             }
 
+            // Rojo hecho por soporte (no Owner): no se guarda nada; se escala. Va FUERA del try de abajo a propósito.
+            if (actor is { Kind: "support", IsPlatformOwner: false })
+            {
+                var red = notable.Where(n => n.Level == ImpactLevel.Red).ToList();
+                if (red.Count > 0)
+                {
+                    var redSet = red[0].Set;
+                    escalation = new ImpactEscalationException(redSet.AffiliateId, redSet.SupportTicketId ?? actor.SupportTicketId, red.Select(r => r.Text).ToList());
+                    return;
+                }
+            }
+
             foreach (var set in sets.Values)
             {
                 context.Add(set);
                 scope?.CreatedChangeSetIds.Add(set.Id);
+
+                // Amarillo hecho por soporte en una solicitud: nota para confirmar con el cliente.
+                var yellow = notable.Where(n => n.Set == set && n.Level == ImpactLevel.Yellow).Select(n => n.Text).ToList();
+                if (yellow.Count > 0 && set.SupportTicketId.HasValue && actor?.Kind == "support")
+                {
+                    context.Add(new SupportTicketMessage
+                    {
+                        TicketId = set.SupportTicketId.Value,
+                        AuthorKind = "system",
+                        Internal = true,
+                        Body = "Cambio en AMARILLO aplicado; confírmalo con el cliente: " + string.Join("; ", yellow) + ".",
+                    });
+                }
             }
         }
         catch (Exception ex)
@@ -182,6 +247,27 @@ public sealed class ChangeHistoryInterceptor : SaveChangesInterceptor
             Console.Error.WriteLine($"[ChangeHistory] capture failed: {ex.Message}");
         }
     }
+
+    public static string LevelKey(ImpactLevel level) => level switch
+    {
+        ImpactLevel.Red => "red",
+        ImpactLevel.Yellow => "yellow",
+        _ => "green",
+    };
+
+    public static ImpactLevel ParseLevel(string? key) => key switch
+    {
+        "red" => ImpactLevel.Red,
+        "yellow" => ImpactLevel.Yellow,
+        _ => ImpactLevel.Green,
+    };
+
+    private static string OperationEs(string op) => op switch
+    {
+        "added" => "agregar",
+        "deleted" => "borrar",
+        _ => "cambiar",
+    };
 
     private ChangeActor? SafeActor()
     {

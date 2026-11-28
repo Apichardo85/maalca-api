@@ -71,6 +71,9 @@ public static class SupportEndpoints
         app.MapPost($"{o}/tickets/{{ticketId:guid}}/weight/reject", (HttpContext ctx, ISupportService svc, Guid ticketId) =>
             Ops(ctx, () => svc.ResolveWeightProposalAsync(ticketId, Email(ctx), approve: false), ownerOnly: true));
 
+        app.MapPost($"{o}/tickets/{{ticketId:guid}}/escalation/clear", (HttpContext ctx, ISupportService svc, Guid ticketId) =>
+            Ops(ctx, () => svc.ClearEscalationAsync(ticketId, Email(ctx)), ownerOnly: true));
+
         app.MapGet($"{o}/usage/{{affiliateId:guid}}", (HttpContext ctx, ISupportService svc, Guid affiliateId) =>
             Ops(ctx, () => svc.GetUsageAsync(affiliateId)));
 
