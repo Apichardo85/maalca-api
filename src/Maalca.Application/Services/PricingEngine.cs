@@ -36,7 +36,9 @@ public static class PricingEngine
     public const string KeyVehicle = "unit-vehicle";
     public const string KeyUser = "unit-user";
     public const string KeyClients100 = "unit-clients-100";
-    public const string KeySupport = "corp-support";
+    /// <summary>El soporte del cotizador es el mismo extra del catálogo: "Soporte 24/7" ($200, editable en /ops/precios).
+    /// Antes era una clave interna "corp-support" a $150 que no existía en el catálogo y se desfasaba del precio publicado.</summary>
+    public const string KeySupport = "support-247";
     public const string KeyImport100 = "data-import-100";
 
     public static readonly IReadOnlyDictionary<string, decimal> DefaultUnitPrices = new Dictionary<string, decimal>
@@ -44,7 +46,7 @@ public static class PricingEngine
         [KeyVehicle] = 10m,
         [KeyUser] = 5m,
         [KeyClients100] = 10m,
-        [KeySupport] = 150m,
+        [KeySupport] = 200m,
         [KeyImport100] = 25m,
     };
 
@@ -169,7 +171,7 @@ public static class PricingEngine
         if (i.IsCorporate)
         {
             var u = Unit(i.UnitPrices, KeySupport);
-            monthly.Add(new QuoteLineDto("support", KeySupport, "Soporte corporativo", 1, u, u, false));
+            monthly.Add(new QuoteLineDto("support", KeySupport, "Soporte 24/7", 1, u, u, false));
         }
 
         var monthlyList = monthly.Sum(l => l.TotalUsd);

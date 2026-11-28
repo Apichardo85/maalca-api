@@ -55,6 +55,7 @@ public class AppDbContext : DbContext
     public DbSet<ScreenWall> ScreenWalls => Set<ScreenWall>();
     public DbSet<ScreenDevice> ScreenDevices => Set<ScreenDevice>();
     public DbSet<PlatformAddOn> PlatformAddOns => Set<PlatformAddOn>();
+    public DbSet<AffiliateAddOn> AffiliateAddOns => Set<AffiliateAddOn>();
     public DbSet<PlatformContent> PlatformContents => Set<PlatformContent>();
     public DbSet<ProspectIntake> ProspectIntakes => Set<ProspectIntake>();
     public DbSet<ModulePlanRule> ModulePlanRules => Set<ModulePlanRule>();
@@ -525,6 +526,20 @@ public class AppDbContext : DbContext
         });
 
         // PlatformAddOn — extras de MaalCa editables desde /ops/precios
+        modelBuilder.Entity<AffiliateAddOn>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.MonthlyUsd).HasPrecision(10, 2);
+            entity.Property(e => e.Notes).HasMaxLength(500);
+            entity.Property(e => e.CreatedBy).HasMaxLength(256);
+            entity.Property(e => e.EndedBy).HasMaxLength(256);
+            entity.HasOne(e => e.Affiliate).WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.PlatformAddOn).WithMany().HasForeignKey(e => e.PlatformAddOnId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => e.PlatformAddOnId);
+            // Un mismo extra activo una sola vez por negocio (para más unidades se sube Quantity).
+            entity.HasIndex(e => new { e.AffiliateId, e.PlatformAddOnId }).IsUnique().HasFilter("\"EndedAt\" IS NULL");
+        });
+
         modelBuilder.Entity<PlatformAddOn>(entity =>
         {
             entity.HasKey(e => e.Id);

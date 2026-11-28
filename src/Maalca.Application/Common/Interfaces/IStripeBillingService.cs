@@ -24,4 +24,12 @@ public interface IStripeBillingService
     /// suscripción, ArgumentException si dejaría más pantallas en uso que las permitidas.
     /// </summary>
     Task<BillingSummaryDto> UpdateExtraScreensAsync(Guid affiliateId, int extraScreens);
+
+    /// <summary>
+    /// MRR real de las suscripciones de Stripe de esos ids (Affiliate.StripeSubscriptionId): suma lo que cobra
+    /// cada una (precio × cantidad, anual ÷ 12), con el precio que tenga cada cliente, viejo o nuevo. Solo
+    /// active y past_due. Null si Stripe no responde o no hay llave (el llamador cae a un estimado).
+    /// No resta cupones.
+    /// </summary>
+    Task<StripeMrrDto?> GetSubscriptionsMrrAsync(IReadOnlyCollection<string> subscriptionIds);
 }

@@ -6,7 +6,12 @@ public record PlatformOpsOverviewDto(
     int FreeCount,
     decimal MrrUsd,
     int NewThisMonth,
-    int PublishedCount);
+    int PublishedCount,
+    decimal MrrPlansUsd,
+    decimal MrrAddOnsUsd,
+    // "stripe" = cobrado real; "estimate" = Stripe no respondió, plan × lista vigente.
+    string MrrSource,
+    int PayingSubscriptions);
 
 public record PlatformAffiliateSummaryDto(
     Guid Id,

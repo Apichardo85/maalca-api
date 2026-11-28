@@ -15,8 +15,8 @@ namespace Maalca.Application.Services;
 ///
 /// Puntos del mes = suma de Weight de los tickets del negocio en ese Period que no son cotización ni
 /// están cancelados. Tope = puntos del plan (Free→starter, Entrepreneur→growth, Enterprise→professional)
-/// + puntos del add-on si el negocio tiene el soporte contratado (Affiliate.IsCorporate, el mismo flag que
-/// pone la línea "Soporte corporativo" en el cotizador). Se usa el plan PAGADO, no el nivel efectivo: un
+/// + puntos del add-on si el negocio tiene el soporte contratado: el extra "Soporte 24/7" activo en AffiliateAddOns
+/// (llave PricingEngine.KeySupport), o Affiliate.IsCorporate, porque la cotización corporativa ya lo incluye. Se usa el plan PAGADO, no el nivel efectivo: un
 /// trial no recibe el soporte de Professional.
 ///
 /// Avisos: ticket nuevo o respuesta del negocio → Web Push a los colaboradores (al asignado si hay uno, si no
@@ -321,9 +321,9 @@ public class SupportService : ISupportService
         var affiliate = await _db.Affiliates.AsNoTracking().FirstOrDefaultAsync(a => a.Id == affiliateId)
             ?? throw new KeyNotFoundException("Negocio no encontrado.");
         var period = PeriodOf(DateTime.UtcNow);
-        var (planKey, points, hours) = await QuotaForAsync(affiliate);
+        var (planKey, points, hours, hasAddOn) = await QuotaForAsync(affiliate);
         var used = await UsedPointsAsync(affiliateId, period);
-        return new SupportUsageDto(period, planKey, affiliate.IsCorporate, points, used, Math.Max(0, points - used), hours);
+        return new SupportUsageDto(period, planKey, hasAddOn, points, used, Math.Max(0, points - used), hours);
     }
 
     // ── Catálogo y topes ──
@@ -483,7 +483,7 @@ public class SupportService : ISupportService
 
         var now = DateTime.UtcNow;
         var period = PeriodOf(now);
-        var (_, points, hours) = await QuotaForAsync(affiliate);
+        var (_, points, hours, _) = await QuotaForAsync(affiliate);
         var used = await UsedPointsAsync(affiliateId, period);
         var weight = type.IsQuote ? 0 : type.Weight;
         // Pasar el tope no bloquea: entra con prioridad baja y sin tiempo garantizado. Las cotizaciones y lo
@@ -524,7 +524,13 @@ public class SupportService : ISupportService
         return ticket;
     }
 
-    private async Task<(string PlanKey, int Points, int Hours)> QuotaForAsync(Affiliate affiliate)
+    private Task<bool> HasSupportAddOnAsync(Affiliate affiliate) =>
+        affiliate.IsCorporate
+            ? Task.FromResult(true)
+            : _db.AffiliateAddOns.AsNoTracking().AnyAsync(x => x.AffiliateId == affiliate.Id && x.EndedAt == null
+                && x.PlatformAddOn.Key == PricingEngine.KeySupport);
+
+    private async Task<(string PlanKey, int Points, int Hours, bool HasAddOn)> QuotaForAsync(Affiliate affiliate)
     {
         var planKey = affiliate.Plan switch
         {
@@ -534,11 +540,12 @@ public class SupportService : ISupportService
         };
         var quotas = await _db.SupportPlanQuotas.AsNoTracking().Where(q => q.Key == planKey || q.Key == "addon").ToListAsync();
         var plan = quotas.FirstOrDefault(q => q.Key == planKey);
-        var addOn = affiliate.IsCorporate ? quotas.FirstOrDefault(q => q.Key == "addon") : null;
+        var hasAddOn = await HasSupportAddOnAsync(affiliate);
+        var addOn = hasAddOn ? quotas.FirstOrDefault(q => q.Key == "addon") : null;
 
         var points = (plan?.MonthlyPoints ?? 0) + (addOn?.MonthlyPoints ?? 0);
         var hours = addOn?.ResponseHours ?? plan?.ResponseHours ?? 72;
-        return (planKey, points, hours);
+        return (planKey, points, hours, hasAddOn);
     }
 
     private Task<int> UsedPointsAsync(Guid affiliateId, string period) =>

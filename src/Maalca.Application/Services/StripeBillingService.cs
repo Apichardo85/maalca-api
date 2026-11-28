@@ -181,6 +181,126 @@ public class StripeBillingService : IStripeBillingService
         }
     }
 
+    // ── MRR (/ops) ──
+    private static readonly SemaphoreSlim MrrLock = new(1, 1);
+    private static StripeMrrDto? _mrr;
+    private static DateTime _mrrAt;
+    private static string? _mrrKey;
+
+    public async Task<StripeMrrDto?> GetSubscriptionsMrrAsync(IReadOnlyCollection<string> subscriptionIds)
+    {
+        var apiKey = UseApiKey();
+        if (string.IsNullOrEmpty(apiKey)) return null;
+        var ids = subscriptionIds.Where(i => !string.IsNullOrWhiteSpace(i)).ToHashSet();
+        if (ids.Count == 0) return new StripeMrrDto(0m, 0, 0);
+
+        // Cache de 10 min por llave + conjunto de suscripciones (si alguien se suscribe, el conjunto cambia y se recalcula).
+        var cacheKey = apiKey + "|" + string.Join(",", ids.OrderBy(i => i, StringComparer.Ordinal));
+        if (_mrr is not null && _mrrKey == cacheKey && DateTime.UtcNow - _mrrAt < TimeSpan.FromMinutes(10)) return _mrr;
+
+        await MrrLock.WaitAsync();
+        try
+        {
+            if (_mrr is not null && _mrrKey == cacheKey && DateTime.UtcNow - _mrrAt < TimeSpan.FromMinutes(10)) return _mrr;
+
+            // Los precios escalonados (pantallas) no traen monto en el renglón: sus tramos salen del cache de precios
+            // por lookup_key o, si es un precio viejo sin lookup_key, se piden una vez con los tramos expandidos.
+            var known = (await GetPricesAsync()).Values.GroupBy(p => p.Id).ToDictionary(g => g.Key, g => g.First());
+            var priceService = new PriceService();
+            var subscriptionService = new SubscriptionService();
+
+            decimal totalCents = 0m;
+            int subscriptions = 0, skipped = 0;
+            foreach (var status in new[] { "active", "past_due" })
+            {
+                await foreach (var sub in subscriptionService.ListAutoPagingAsync(new SubscriptionListOptions { Status = status, Limit = 100 }))
+                {
+                    if (!ids.Contains(sub.Id)) continue;
+                    subscriptions++;
+                    foreach (var item in sub.Items?.Data ?? new List<SubscriptionItem>())
+                    {
+                        var price = item.Price;
+                        if (price?.Recurring is null) continue; // un cargo único no es recurrente
+                        if (!string.Equals(price.Currency, "usd", StringComparison.OrdinalIgnoreCase)) { skipped++; continue; }
+
+                        var quantity = Math.Max(1L, item.Quantity);
+                        decimal? periodCents;
+                        if (string.Equals(price.BillingScheme, "tiered", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (!known.TryGetValue(price.Id, out var full) || full.Tiers is null || full.Tiers.Count == 0)
+                            {
+                                full = await priceService.GetAsync(price.Id, new PriceGetOptions { Expand = new List<string> { "tiers" } });
+                                known[price.Id] = full;
+                            }
+                            periodCents = TieredCents(full, quantity);
+                        }
+                        else
+                        {
+                            periodCents = price.UnitAmountDecimal * quantity;
+                        }
+
+                        var months = PeriodMonths(price.Recurring.Interval, price.Recurring.IntervalCount);
+                        if (periodCents is null || months <= 0m) { skipped++; continue; }
+                        totalCents += periodCents.Value / months;
+                    }
+                }
+            }
+
+            _mrr = new StripeMrrDto(Math.Round(totalCents / 100m, 2), subscriptions, skipped);
+            _mrrAt = DateTime.UtcNow;
+            _mrrKey = cacheKey;
+            return _mrr;
+        }
+        catch (Exception)
+        {
+            // Falla abierta: /ops muestra un estimado en vez de romperse.
+            return null;
+        }
+        finally
+        {
+            MrrLock.Release();
+        }
+    }
+
+    private static decimal PeriodMonths(string? interval, long count)
+    {
+        var n = Math.Max(1L, count);
+        return interval switch
+        {
+            "day" => n / 30.4375m,
+            "week" => n * 7m / 30.4375m,
+            "month" => n,
+            "year" => n * 12m,
+            _ => 0m,
+        };
+    }
+
+    /// <summary>Monto del periodo de un precio escalonado (graduated o volume), en centavos.</summary>
+    private static decimal? TieredCents(Price price, long quantity)
+    {
+        var tiers = price.Tiers;
+        if (tiers is null || tiers.Count == 0) return null;
+
+        if (string.Equals(price.TiersMode, "volume", StringComparison.OrdinalIgnoreCase))
+        {
+            var t = tiers.FirstOrDefault(x => x.UpTo is null || quantity <= x.UpTo) ?? tiers[^1];
+            return (t.UnitAmountDecimal ?? 0m) * quantity + (t.FlatAmountDecimal ?? 0m);
+        }
+
+        decimal sum = 0m;
+        long previous = 0;
+        foreach (var t in tiers)
+        {
+            var upTo = t.UpTo ?? long.MaxValue;
+            var inTier = Math.Min(quantity, upTo) - previous;
+            if (inTier <= 0) break;
+            sum += (t.UnitAmountDecimal ?? 0m) * inTier + (t.FlatAmountDecimal ?? 0m);
+            previous = upTo;
+            if (quantity <= upTo) break;
+        }
+        return sum;
+    }
+
     /// <summary>Nivel de precio del país del negocio (sin fila = 1).</summary>
     private async Task<int> TierOfAsync(string? country)
     {

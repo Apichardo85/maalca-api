@@ -13,22 +13,20 @@ public class PlatformAdminService : IPlatformAdminService
     private readonly AppDbContext _context;
     private readonly IPlanLimitService _planLimit;
     private readonly IAuditLogService _audit;
-
-    // Mantener en sync con ENTREPRENEUR_PRICE_USD en maalca-web/src/lib/plan-limits.ts — no hay
-    // una única fuente de verdad compartida entre los dos repos, así que si el precio cambia
-    // hay que tocar ambos lados a mano.
-    private const decimal EntrepreneurPriceUsd = 38m;
-    // Enterprise = PRICE_PROFESSIONAL en maalca-web/src/config/pricing.ts.
-    private const decimal EnterprisePriceUsd = 95m;
+    private readonly IStripeBillingService _billing;
+    private readonly IAffiliateAddOnService _addOns;
 
     // Cuánto dura un grant de impersonation antes de expirar solo — ver UserAffiliateMap.IsImpersonation.
     private static readonly TimeSpan ImpersonationDuration = TimeSpan.FromHours(2);
 
-    public PlatformAdminService(AppDbContext context, IPlanLimitService planLimit, IAuditLogService audit)
+    public PlatformAdminService(AppDbContext context, IPlanLimitService planLimit, IAuditLogService audit,
+        IStripeBillingService billing, IAffiliateAddOnService addOns)
     {
         _context = context;
         _planLimit = planLimit;
         _audit = audit;
+        _billing = billing;
+        _addOns = addOns;
     }
 
     public async Task<bool> IsPlatformAdminAsync(string supabaseUserId, string email)
@@ -53,23 +51,55 @@ public class PlatformAdminService : IPlatformAdminService
         return admin?.Role;
     }
 
+    /// <summary>
+    /// MRR = lo que cobra de verdad cada suscripción de Stripe (cada cliente con su precio, viejo o nuevo) + los
+    /// extras contratados aparte (AffiliateAddOns activos, a su precio pactado). Antes era plan × un precio fijo
+    /// en código, que contaba pilotos sin cobro y se desfasaba en cuanto cambiaba la lista. Si Stripe no responde,
+    /// cae a un estimado con la lista vigente (PricingSettings) y lo marca como "estimate".
+    /// </summary>
     public async Task<PlatformOpsOverviewDto> GetOverviewAsync()
     {
         var affiliates = await _context.Affiliates
-            .Select(a => new { a.Plan, a.Published, a.CreatedAt })
+            .Select(a => new { a.Plan, a.Published, a.CreatedAt, a.StripeSubscriptionId })
             .ToListAsync();
 
         var entrepreneur = affiliates.Count(a => a.Plan == Plan.Entrepreneur);
         var enterprise = affiliates.Count(a => a.Plan == Plan.Enterprise);
         var monthStart = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc);
 
+        var subscriptionIds = affiliates.Where(a => !string.IsNullOrEmpty(a.StripeSubscriptionId))
+            .Select(a => a.StripeSubscriptionId!).ToList();
+        var stripe = await _billing.GetSubscriptionsMrrAsync(subscriptionIds);
+
+        decimal plansMrr;
+        int paying;
+        string source;
+        if (stripe is not null)
+        {
+            plansMrr = stripe.MrrUsd;
+            paying = stripe.Subscriptions;
+            source = "stripe";
+        }
+        else
+        {
+            var settings = await _context.PricingSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == 1) ?? new PricingSettings();
+            plansMrr = entrepreneur * settings.GrowthUsd + enterprise * settings.ProfessionalUsd;
+            paying = entrepreneur + enterprise;
+            source = "estimate";
+        }
+        var addOnsMrr = await _addOns.ActiveMonthlyTotalAsync();
+
         return new PlatformOpsOverviewDto(
             TotalAffiliates: affiliates.Count,
             EntrepreneurCount: entrepreneur,
             FreeCount: affiliates.Count - entrepreneur - enterprise,
-            MrrUsd: entrepreneur * EntrepreneurPriceUsd + enterprise * EnterprisePriceUsd,
+            MrrUsd: Math.Round(plansMrr + addOnsMrr, 2),
             NewThisMonth: affiliates.Count(a => a.CreatedAt >= monthStart),
-            PublishedCount: affiliates.Count(a => a.Published));
+            PublishedCount: affiliates.Count(a => a.Published),
+            MrrPlansUsd: plansMrr,
+            MrrAddOnsUsd: addOnsMrr,
+            MrrSource: source,
+            PayingSubscriptions: paying);
     }
 
     public async Task<List<PlatformAffiliateSummaryDto>> GetAffiliatesAsync()
