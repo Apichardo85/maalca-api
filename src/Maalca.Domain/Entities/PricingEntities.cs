@@ -40,8 +40,8 @@ public class CountryTier
 public class PricingSettings
 {
     public int Id { get; set; } = 1;
-    public decimal GrowthUsd { get; set; } = 38m;
-    public decimal ProfessionalUsd { get; set; } = 95m;
+    public decimal GrowthUsd { get; set; } = 79m;
+    public decimal ProfessionalUsd { get; set; } = 179m;
     /// <summary>Multiplicador del módulo suelto frente a su parte del paquete.</summary>
     public decimal SoloMarkup { get; set; } = 1.3m;
     public decimal CorporateMinUsd { get; set; } = 350m;
