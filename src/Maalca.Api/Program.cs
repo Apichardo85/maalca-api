@@ -138,6 +138,8 @@ Maalca.Api.Endpoints.WorkEndpoints.AddWorkServices(builder.Services);
 Maalca.Api.Endpoints.ReaderEndpoints.AddReaderServices(builder.Services);
 // Facturación electrónica (e-CF / DGII vía Alanube): proveedor, servicio y worker (ver Endpoints/FiscalEndpoints.cs).
 Maalca.Api.Endpoints.FiscalEndpoints.AddFiscalServices(builder.Services);
+// Helpdesk de soporte: tickets, puntos por plan, bandeja de /ops (ver Endpoints/SupportEndpoints.cs).
+Maalca.Api.Endpoints.SupportEndpoints.AddSupportServices(builder.Services);
 
 builder.Services.AddHttpClient();
 builder.Services.AddMemoryCache();
@@ -6064,6 +6066,7 @@ Maalca.Api.Endpoints.AgentEndpoints.MapAgentEndpoints(app);
 Maalca.Api.Endpoints.WorkEndpoints.MapWorkEndpoints(app);
 Maalca.Api.Endpoints.ReaderEndpoints.MapReaderEndpoints(app);
 Maalca.Api.Endpoints.FiscalEndpoints.MapFiscalEndpoints(app);
+Maalca.Api.Endpoints.SupportEndpoints.MapSupportEndpoints(app);
 
 app.MapGet("/health", () =>
 {

@@ -17,7 +17,7 @@ public class OwnerNotificationService : IOwnerNotificationService
 {
     private static readonly HashSet<string> ValidTypes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "order", "reservation", "appointment", "invoice_paid", "proposal_accepted"
+        "order", "reservation", "appointment", "invoice_paid", "proposal_accepted", "signup", "member_request", "support"
     };
 
     private readonly AppDbContext _db;

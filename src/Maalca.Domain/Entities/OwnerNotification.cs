@@ -13,7 +13,7 @@ public class OwnerNotification : AuditableEntity
 {
     public Guid AffiliateId { get; set; }
 
-    /// <summary>"order" | "reservation" | "appointment" | "invoice_paid" | "proposal_accepted".</summary>
+    /// <summary>"order" | "reservation" | "appointment" | "invoice_paid" | "proposal_accepted" | "signup" | "member_request" | "support".</summary>
     public string Type { get; set; } = string.Empty;
 
     public string Title { get; set; } = string.Empty;

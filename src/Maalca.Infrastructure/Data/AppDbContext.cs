@@ -39,6 +39,11 @@ public class AppDbContext : DbContext
     public DbSet<PlatformAdmin> PlatformAdmins => Set<PlatformAdmin>();
     public DbSet<AdminImpersonationLog> AdminImpersonationLogs => Set<AdminImpersonationLog>();
     public DbSet<AffiliateNote> AffiliateNotes => Set<AffiliateNote>();
+    public DbSet<SupportTicket> SupportTickets => Set<SupportTicket>();
+    public DbSet<SupportTicketMessage> SupportTicketMessages => Set<SupportTicketMessage>();
+    public DbSet<SupportRequestType> SupportRequestTypes => Set<SupportRequestType>();
+    public DbSet<SupportPlanQuota> SupportPlanQuotas => Set<SupportPlanQuota>();
+    public DbSet<PlatformAdminPushSubscription> PlatformAdminPushSubscriptions => Set<PlatformAdminPushSubscription>();
     public DbSet<Canal> Canales => Set<Canal>();
     public DbSet<EventoInteraccion> EventosInteraccion => Set<EventoInteraccion>();
     public DbSet<StripeProcessedEvent> StripeProcessedEvents => Set<StripeProcessedEvent>();
@@ -1772,6 +1777,73 @@ public class AppDbContext : DbContext
             entity.Property(e => e.AdminEmail).IsRequired().HasMaxLength(256);
             entity.HasIndex(e => e.AdminSupabaseUserId);
             entity.HasIndex(e => e.AffiliateId);
+        });
+
+        // ── Helpdesk de soporte (ver Support.cs). Todo enlazado por llave. ──
+        modelBuilder.Entity<SupportTicket>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Number).ValueGeneratedOnAdd();
+            entity.HasIndex(e => e.Number).IsUnique();
+            entity.Property(e => e.RequestedByUserId).HasMaxLength(64);
+            entity.Property(e => e.RequestedByEmail).HasMaxLength(256);
+            entity.Property(e => e.Channel).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Subject).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.Description).IsRequired().HasMaxLength(4000);
+            entity.Property(e => e.ContextModule).HasMaxLength(60);
+            entity.Property(e => e.ContextPath).HasMaxLength(300);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Priority).IsRequired().HasMaxLength(10);
+            entity.Property(e => e.Period).IsRequired().HasMaxLength(7);
+            entity.Property(e => e.ProposedWeightBy).HasMaxLength(256);
+            entity.HasOne(e => e.Affiliate).WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.RequestType).WithMany().HasForeignKey(e => e.RequestTypeId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.AssignedAdmin).WithMany().HasForeignKey(e => e.AssignedAdminId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => new { e.AffiliateId, e.Period });
+            entity.HasIndex(e => new { e.Status, e.LastActivityAt });
+            entity.HasIndex(e => e.AssignedAdminId);
+        });
+
+        modelBuilder.Entity<SupportTicketMessage>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.AuthorKind).IsRequired().HasMaxLength(10);
+            entity.Property(e => e.AuthorUserId).HasMaxLength(64);
+            entity.Property(e => e.AuthorEmail).HasMaxLength(256);
+            entity.Property(e => e.Body).IsRequired().HasMaxLength(4000);
+            entity.HasOne(e => e.Ticket).WithMany(t => t.Messages).HasForeignKey(e => e.TicketId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.TicketId, e.CreatedAt });
+        });
+
+        modelBuilder.Entity<SupportRequestType>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Key).IsRequired().HasMaxLength(40);
+            entity.HasIndex(e => e.Key).IsUnique();
+            entity.Property(e => e.NameEs).IsRequired().HasMaxLength(80);
+            entity.Property(e => e.NameEn).IsRequired().HasMaxLength(80);
+            entity.Property(e => e.DescEs).HasMaxLength(300);
+            entity.Property(e => e.DescEn).HasMaxLength(300);
+        });
+
+        modelBuilder.Entity<SupportPlanQuota>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Key).IsRequired().HasMaxLength(20);
+            entity.HasIndex(e => e.Key).IsUnique();
+            entity.Property(e => e.UpdatedBy).HasMaxLength(256);
+        });
+
+        modelBuilder.Entity<PlatformAdminPushSubscription>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Endpoint).IsRequired().HasMaxLength(1000);
+            entity.HasIndex(e => e.Endpoint).IsUnique();
+            entity.Property(e => e.P256dh).IsRequired().HasMaxLength(300);
+            entity.Property(e => e.Auth).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Lang).IsRequired().HasMaxLength(5);
+            entity.HasOne(e => e.PlatformAdmin).WithMany().HasForeignKey(e => e.PlatformAdminId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => e.PlatformAdminId);
         });
 
         // AffiliateNote
