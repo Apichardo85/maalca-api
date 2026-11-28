@@ -9,6 +9,7 @@ namespace Maalca.Domain.Entities;
 
 /// <summary>Receta que rinde <see cref="Servings"/> porciones. Las cantidades de sus
 /// ingredientes son para la receta COMPLETA (el lote), no por porción.</summary>
+[Versioned("Receta", "Recipe")]
 public class Recipe : BaseEntity
 {
     public Guid AffiliateId { get; set; }
@@ -34,6 +35,7 @@ public class RecipeIngredient : BaseEntity
 }
 
 /// <summary>Plato servido = una porción de cada Recipe del combo (ej. arroz + habichuelas + pollo).</summary>
+[Versioned("Combo", "Combo")]
 public class Combo : BaseEntity
 {
     public Guid AffiliateId { get; set; }

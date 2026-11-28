@@ -47,4 +47,6 @@ public class AdminImpersonationLog : BaseEntity
     public Guid AffiliateId { get; set; }
     public DateTime StartedAt { get; set; } = DateTime.UtcNow;
     public DateTime? EndedAt { get; set; }
+    /// <summary>Solicitud de soporte desde la que se entró, si aplica.</summary>
+    public Guid? SupportTicketId { get; set; }
 }

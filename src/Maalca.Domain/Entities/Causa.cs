@@ -12,6 +12,7 @@ namespace Maalca.Domain.Entities;
 /// SortOrder reemplaza el orden implicito que tenia el array JSON (el dashboard no tiene
 /// drag-and-drop, pero se preserva el orden en que el afiliado las agrego/las tenia).
 /// </summary>
+[Versioned("Causa", "Cause")]
 public class Causa : AuditableEntity
 {
     public Guid AffiliateId { get; set; }

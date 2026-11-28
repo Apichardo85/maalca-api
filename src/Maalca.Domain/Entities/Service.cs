@@ -3,6 +3,7 @@ using Maalca.Domain.Enums;
 
 namespace Maalca.Domain.Entities;
 
+[Versioned("Servicio", "Service")]
 public class Service : AuditableEntity
 {
     public Guid AffiliateId { get; set; }

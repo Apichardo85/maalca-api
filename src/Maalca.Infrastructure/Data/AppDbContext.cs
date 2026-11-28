@@ -44,6 +44,8 @@ public class AppDbContext : DbContext
     public DbSet<SupportRequestType> SupportRequestTypes => Set<SupportRequestType>();
     public DbSet<SupportPlanQuota> SupportPlanQuotas => Set<SupportPlanQuota>();
     public DbSet<PlatformAdminPushSubscription> PlatformAdminPushSubscriptions => Set<PlatformAdminPushSubscription>();
+    public DbSet<ChangeSet> ChangeSets => Set<ChangeSet>();
+    public DbSet<ChangeRecord> ChangeRecords => Set<ChangeRecord>();
     public DbSet<Canal> Canales => Set<Canal>();
     public DbSet<EventoInteraccion> EventosInteraccion => Set<EventoInteraccion>();
     public DbSet<StripeProcessedEvent> StripeProcessedEvents => Set<StripeProcessedEvent>();
@@ -1844,6 +1846,31 @@ public class AppDbContext : DbContext
             entity.Property(e => e.Lang).IsRequired().HasMaxLength(5);
             entity.HasOne(e => e.PlatformAdmin).WithMany().HasForeignKey(e => e.PlatformAdminId).OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(e => e.PlatformAdminId);
+        });
+
+        // ── Historial de configuración (ver ChangeHistory/ChangeHistoryInterceptor.cs) ──
+        modelBuilder.Entity<ChangeSet>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ActorUserId).HasMaxLength(64);
+            entity.Property(e => e.ActorEmail).HasMaxLength(256);
+            entity.Property(e => e.ActorKind).IsRequired().HasMaxLength(10);
+            entity.Property(e => e.RevertedBy).HasMaxLength(256);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<SupportTicket>().WithMany().HasForeignKey(e => e.SupportTicketId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => new { e.AffiliateId, e.CreatedAt });
+            entity.HasIndex(e => e.SupportTicketId);
+        });
+
+        modelBuilder.Entity<ChangeRecord>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.EntityType).IsRequired().HasMaxLength(80);
+            entity.Property(e => e.EntityName).HasMaxLength(200);
+            entity.Property(e => e.Operation).IsRequired().HasMaxLength(10);
+            entity.HasOne(e => e.ChangeSet).WithMany(s => s.Records).HasForeignKey(e => e.ChangeSetId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => e.ChangeSetId);
+            entity.HasIndex(e => new { e.EntityType, e.EntityId });
         });
 
         // AffiliateNote

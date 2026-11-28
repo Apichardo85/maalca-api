@@ -112,3 +112,36 @@ public record SupportQuotasUpdateRequest(IReadOnlyList<SupportQuotaDto> Quotas);
 public record AdminPushSubscribeRequest(string Endpoint, string P256dh, string Auth, string? Lang);
 
 public record AdminPushUnsubscribeRequest(string Endpoint);
+
+// ── Historial de configuración (Fase 2) ──
+
+/// <summary>Valores como JSON crudo (ej. "12.5", "\"Mofongo\"", "null").</summary>
+public record ChangeFieldDto(string Field, string? Before, string? After);
+
+public record ChangeRecordDto(
+    Guid Id,
+    string EntityType,
+    string EntityLabelEs,
+    string EntityLabelEn,
+    Guid EntityId,
+    string? EntityName,
+    string Operation,
+    IReadOnlyList<ChangeFieldDto> Fields);
+
+public record ChangeSetDto(
+    Guid Id,
+    Guid AffiliateId,
+    DateTime CreatedAt,
+    string? ActorEmail,
+    string ActorKind,
+    Guid? SupportTicketId,
+    int? SupportTicketNumber,
+    Guid? RevertOfChangeSetId,
+    DateTime? RevertedAt,
+    string? RevertedBy,
+    IReadOnlyList<ChangeRecordDto> Records);
+
+/// <summary>Conflicts: lo que NO se revirtió porque alguien lo cambió después (o ya no existe).</summary>
+public record RevertResultDto(bool Reverted, int Applied, IReadOnlyList<string> Conflicts, ChangeSetDto ChangeSet);
+
+public record RevertChangeSetRequest(bool? Force);

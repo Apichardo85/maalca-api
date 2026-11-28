@@ -6,6 +6,7 @@ namespace Maalca.Domain.Entities;
 /// Ajustes de cobros e impuestos de las facturas de reparto/contratos, uno por negocio (sin fila = valores por defecto).
 /// Separado del impuesto de venta de la tienda (Affiliate.SalesTaxRate), que es por estado y solo aplica a pedidos en línea.
 /// </summary>
+[Versioned("Ajustes de cobros", "Receivables settings")]
 public class ReceivablesSettings : BaseEntity
 {
     public Guid AffiliateId { get; set; }

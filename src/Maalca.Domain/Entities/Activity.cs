@@ -13,6 +13,7 @@ namespace Maalca.Domain.Entities;
 /// MVP a proposito: sin cupos/capacidad ni RSVP todavia (se decidio dejarlo para una fase
 /// posterior si hace falta).
 /// </summary>
+[Versioned("Actividad", "Activity")]
 public class Activity : AuditableEntity
 {
     public Guid AffiliateId { get; set; }

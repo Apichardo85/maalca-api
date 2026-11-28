@@ -15,6 +15,7 @@ namespace Maalca.Domain.Entities;
 /// todas las pantallas del mismo negocio muestran los mismos comerciales, solo cambia cada
 /// cuánto aparecen (AdFrequency) y qué categorías de menú se ven (CategoryFilter).
 /// </summary>
+[Versioned("Pantalla", "Screen")]
 public class Screen : BaseEntity
 {
     public Guid AffiliateId { get; set; }

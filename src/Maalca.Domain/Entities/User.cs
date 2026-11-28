@@ -17,6 +17,7 @@ public class User : AuditableEntity
     public Affiliate? Affiliate { get; set; }
 }
 
+[Versioned("Datos del negocio", "Business details")]
 public class Affiliate : BaseEntity
 {
     public string Name { get; set; } = string.Empty;
@@ -104,8 +105,8 @@ public class Affiliate : BaseEntity
 
     // Curación manual (por SQL) de qué afiliados aparecen en la home de MaalCa.
     public bool IsFeatured { get; set; } = false;
-    public string? StripeCustomerId { get; set; }
-    public string? StripeSubscriptionId { get; set; }
+    [NotVersioned] public string? StripeCustomerId { get; set; }
+    [NotVersioned] public string? StripeSubscriptionId { get; set; }
     public DateTime? PlanStartedAt { get; set; }
 
     // Override manual de vencimiento de trial desde /ops (Free plan) — independiente del cálculo
@@ -142,11 +143,11 @@ public class Affiliate : BaseEntity
     // charges directos — ver StripeConnectService. Los tres booleanos son un cache
     // local de las capabilities de la cuenta en Stripe; se refrescan por webhook
     // (account.updated) y por consulta explícita, nunca se infieren localmente.
-    public string? StripeConnectAccountId { get; set; }
-    public bool StripeConnectChargesEnabled { get; set; } = false;
-    public bool StripeConnectPayoutsEnabled { get; set; } = false;
-    public bool StripeConnectDetailsSubmitted { get; set; } = false;
-    public DateTime? StripeConnectUpdatedAt { get; set; }
+    [NotVersioned] public string? StripeConnectAccountId { get; set; }
+    [NotVersioned] public bool StripeConnectChargesEnabled { get; set; } = false;
+    [NotVersioned] public bool StripeConnectPayoutsEnabled { get; set; } = false;
+    [NotVersioned] public bool StripeConnectDetailsSubmitted { get; set; } = false;
+    [NotVersioned] public DateTime? StripeConnectUpdatedAt { get; set; }
 
     // ── Fase B: Branding (Description, PrimaryColor, Logo, HeroImage preexisten) ──
     public string? LogoUrl { get; set; }

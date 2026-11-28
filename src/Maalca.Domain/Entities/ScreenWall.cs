@@ -12,6 +12,7 @@ namespace Maalca.Domain.Entities;
 /// líder — la de la posición (0,0) —: todas las TVs deben tener exactamente la misma lista de
 /// slides para que el timeline determinista (maalca-web src/lib/wall-sync.ts) coincida.
 /// </summary>
+[Versioned("Pared de pantallas", "Screen wall")]
 public class ScreenWall : BaseEntity
 {
     public Guid AffiliateId { get; set; }

@@ -10,6 +10,7 @@ namespace Maalca.Domain.Entities;
 /// opcionales: null = siempre vigente; con fechas, sirve para una promo con vencimiento sin
 /// tener que acordarse de desactivarla a mano.
 /// </summary>
+[Versioned("Comercial de pantalla", "Screen ad")]
 public class ScreenAd : BaseEntity
 {
     public Guid AffiliateId { get; set; }

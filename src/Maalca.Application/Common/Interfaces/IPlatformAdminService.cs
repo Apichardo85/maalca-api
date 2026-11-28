@@ -58,7 +58,7 @@ public interface IPlatformAdminService
     /// plantilla pública real (Restaurant/Barber/Service/Retail).</summary>
     Task<PlatformAffiliateSummaryDto> SetAffiliateBusinessTypeAsync(Guid affiliateId, string businessType);
 
-    Task<ImpersonationSessionDto> StartImpersonationAsync(string adminSupabaseUserId, string adminEmail, Guid affiliateId);
+    Task<ImpersonationSessionDto> StartImpersonationAsync(string adminSupabaseUserId, string adminEmail, Guid affiliateId, Guid? supportTicketId = null);
     Task EndImpersonationAsync(string adminSupabaseUserId);
 
     // ---- Equipo interno de plataforma (solo Owner puede invitar/cambiar rol/quitar) ----

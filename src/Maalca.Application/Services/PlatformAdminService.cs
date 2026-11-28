@@ -499,10 +499,15 @@ public class PlatformAdminService : IPlatformAdminService
         return await SetAffiliateStatusAsync(affiliateId, null, null);
     }
 
-    public async Task<ImpersonationSessionDto> StartImpersonationAsync(string adminSupabaseUserId, string adminEmail, Guid affiliateId)
+    public async Task<ImpersonationSessionDto> StartImpersonationAsync(string adminSupabaseUserId, string adminEmail, Guid affiliateId, Guid? supportTicketId = null)
     {
         var affiliate = await _context.Affiliates.FindAsync(affiliateId)
             ?? throw new InvalidOperationException("Ese negocio no existe.");
+
+        // Entrar desde una solicitud de soporte: los cambios de esta sesión quedan ligados a ella. Solo si la
+        // solicitud es de ESTE negocio (una llave de otro negocio se ignora).
+        if (supportTicketId.HasValue && !await _context.SupportTickets.AnyAsync(t => t.Id == supportTicketId.Value && t.AffiliateId == affiliateId))
+            supportTicketId = null;
 
         // Limpia cualquier grant de impersonation previo de este admin antes de abrir uno nuevo —
         // solo puede haber una sesión de soporte activa a la vez.
@@ -528,6 +533,7 @@ public class PlatformAdminService : IPlatformAdminService
                 Role = AffiliateRole.Owner,
                 IsImpersonation = true,
                 ImpersonationExpiresAt = expiresAt,
+                SupportTicketId = supportTicketId,
                 CreatedAt = DateTime.UtcNow,
             });
         }
@@ -539,6 +545,7 @@ public class PlatformAdminService : IPlatformAdminService
             AdminEmail = adminEmail,
             AffiliateId = affiliateId,
             StartedAt = DateTime.UtcNow,
+            SupportTicketId = supportTicketId,
         });
 
         await _context.SaveChangesAsync();

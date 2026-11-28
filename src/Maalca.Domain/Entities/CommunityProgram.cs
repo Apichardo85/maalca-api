@@ -13,6 +13,7 @@ namespace Maalca.Domain.Entities;
 /// clase implicita "Program" en el namespace global, así que "Program" a secas hubiera chocado
 /// ahí apenas se importara Maalca.Domain.Entities sin calificar.
 /// </summary>
+[Versioned("Programa", "Program")]
 public class CommunityProgram : AuditableEntity
 {
     public Guid AffiliateId { get; set; }

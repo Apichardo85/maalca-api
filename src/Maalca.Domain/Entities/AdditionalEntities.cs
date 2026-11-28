@@ -3,6 +3,7 @@ using Maalca.Domain.Enums;
 
 namespace Maalca.Domain.Entities;
 
+[Versioned("Miembro del equipo", "Team member")]
 public class TeamMember : AuditableEntity
 {
     public Guid AffiliateId { get; set; }
@@ -26,7 +27,7 @@ public class TeamMember : AuditableEntity
     // login propio — mismo nivel de fricción que el resto de los flujos públicos del proyecto.
     // No es una contraseña real (no protege dinero ni datos sensibles del cliente), así que se
     // guarda en texto plano a propósito, igual de simple que el resto de este modelo.
-    public string? PinCode { get; set; }
+    [NotVersioned] public string? PinCode { get; set; }
 
     public Affiliate? Affiliate { get; set; }
 }
@@ -204,6 +205,7 @@ public class QueueEntry : BaseEntity
     public Customer? Customer { get; set; }
 }
 
+[Versioned("Producto", "Product")]
 public class Product : AuditableEntity
 {
     public Guid AffiliateId { get; set; }
@@ -358,6 +360,7 @@ public class AuditLogEntry : BaseEntity
 /// Toast/Square: el item base tiene un precio, el grupo se elige al momento de ordenar en vez de
 /// duplicar el plato en el catálogo por cada combinación posible).
 /// </summary>
+[Versioned("Grupo de opciones", "Option group")]
 public class ModifierGroup : AuditableEntity
 {
     public Guid AffiliateId { get; set; }

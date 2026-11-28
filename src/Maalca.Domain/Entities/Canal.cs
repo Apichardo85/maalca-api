@@ -3,6 +3,7 @@ using Maalca.Domain.Enums;
 
 namespace Maalca.Domain.Entities;
 
+[Versioned("Canal de contacto", "Contact channel")]
 public class Canal : AuditableEntity
 {
     public Guid AffiliateId { get; set; }

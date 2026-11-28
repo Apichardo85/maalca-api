@@ -104,6 +104,7 @@ public class AgentControl : BaseEntity
 /// Un registro por negocio. Se edita desde /ops/negocios/{id}/marca; el dueño lo verá cuando abramos el add-on.
 /// Los datos que cambian (precios, menú, horario) NO van aquí: el agente los lee de la base con herramientas.
 /// </summary>
+[Versioned("Perfil de marca", "Brand profile")]
 public class BrandProfile : AuditableEntity
 {
     public Guid AffiliateId { get; set; }

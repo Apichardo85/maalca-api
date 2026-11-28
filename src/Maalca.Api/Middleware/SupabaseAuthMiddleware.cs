@@ -212,6 +212,9 @@ public class SupabaseAuthMiddleware
                 new Claim("affiliate_ids", string.Join(",", maps.Select(m => m.AffiliateId))),
                 new Claim("platform_admin", isPlatformAdmin ? "true" : "false"),
                 new Claim("platform_role", platformRole?.ToString() ?? ""),
+                // Modo soporte: el historial de cambios marca al actor como soporte y lo liga a la solicitud.
+                new Claim("impersonation", activeMap.IsImpersonation ? "true" : "false"),
+                new Claim("support_ticket_id", activeMap.SupportTicketId?.ToString() ?? ""),
             },
             authenticationType: "supabase");
 

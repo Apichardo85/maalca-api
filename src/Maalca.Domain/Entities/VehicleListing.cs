@@ -15,6 +15,7 @@ namespace Maalca.Domain.Entities;
 /// Price se guarda en la moneda del negocio (Affiliate.Currency); cómo se muestra (USD, DOP o
 /// ambas) lo decide el dueño en Affiliate.Settings -> "dealer" (ver DealerSettingsDto).
 /// </summary>
+[Versioned("Vehículo publicado", "Vehicle listing")]
 public class VehicleListing : AuditableEntity
 {
     public Guid AffiliateId { get; set; }

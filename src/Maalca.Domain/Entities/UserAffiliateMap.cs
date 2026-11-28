@@ -25,6 +25,8 @@ public class UserAffiliateMap : BaseEntity
     // switcher del admin. Expira solo y se limpia perezosamente (ver GetMapsForUserAsync).
     public bool IsImpersonation { get; set; } = false;
     public DateTime? ImpersonationExpiresAt { get; set; }
+    /// <summary>Solicitud de soporte desde la que se abrió el modo soporte: los cambios hechos quedan ligados a ella.</summary>
+    public Guid? SupportTicketId { get; set; }
 
     // ── Vínculo Personal ↔ Equipo ────────────────────────────────────────
     // Opcional: cuando el dueño invita a alguien que YA existe como TeamMember (staff

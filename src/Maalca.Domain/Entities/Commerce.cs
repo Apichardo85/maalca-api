@@ -8,6 +8,7 @@ namespace Maalca.Domain.Entities;
 /// siempre lo calcula el backend al crear el pedido (PriceListPricing), nunca el navegador.
 /// Quién recibe qué lista lo decide la cuenta de cliente de la tienda (pendiente: cuentas de clientes).
 /// </summary>
+[Versioned("Lista de precios", "Price list")]
 public class PriceList : AuditableEntity
 {
     public Guid AffiliateId { get; set; }
@@ -41,6 +42,7 @@ public class PriceListItem : BaseEntity
 /// costo fijo, opcionalmente gratis desde cierto subtotal. AllowsHazmat = el método es terrestre
 /// (USPS Ground Advantage, UPS/FedEx Ground) y puede llevar perfumes en cantidad limitada.
 /// </summary>
+[Versioned("Método de envío", "Shipping method")]
 public class ShippingMethod : AuditableEntity
 {
     public Guid AffiliateId { get; set; }

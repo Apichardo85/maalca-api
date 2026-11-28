@@ -24,10 +24,16 @@ builder.Services.AddSwaggerGen();
 // no coincide con AppDbContextModelSnapshot. Aquí varias migraciones están escritas a mano y no
 // actualizan el snapshot (p. ej. IntegrationConnections), así que sin esto el API no arranca.
 // Ignorarlo conserva el comportamiento que tenía con EF Core 8.
-builder.Services.AddDbContext<AppDbContext>(options =>
+// Historial de configuración: cada guardado de una entidad [Versioned] queda con quién, cuándo y el valor
+// anterior (ver Infrastructure/Data/ChangeHistory). El interceptor es singleton y saca el actor del request.
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<Maalca.Infrastructure.Data.ChangeHistory.IChangeActorProvider, Maalca.Api.Middleware.HttpChangeActorProvider>();
+builder.Services.AddSingleton<Maalca.Infrastructure.Data.ChangeHistory.ChangeHistoryInterceptor>();
+builder.Services.AddDbContext<AppDbContext>((sp, options) =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection"))
         .ConfigureWarnings(w => w.Ignore(
-            Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning)));
+            Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning))
+        .AddInterceptors(sp.GetRequiredService<Maalca.Infrastructure.Data.ChangeHistory.ChangeHistoryInterceptor>()));
 
 // JWT Authentication
 var jwtKey = builder.Configuration["Jwt:Key"] ?? "MaalcaSecretKey12345678901234567890";
@@ -140,6 +146,7 @@ Maalca.Api.Endpoints.ReaderEndpoints.AddReaderServices(builder.Services);
 Maalca.Api.Endpoints.FiscalEndpoints.AddFiscalServices(builder.Services);
 // Helpdesk de soporte: tickets, puntos por plan, bandeja de /ops (ver Endpoints/SupportEndpoints.cs).
 Maalca.Api.Endpoints.SupportEndpoints.AddSupportServices(builder.Services);
+Maalca.Api.Endpoints.ChangeHistoryEndpoints.AddChangeHistoryServices(builder.Services);
 
 builder.Services.AddHttpClient();
 builder.Services.AddMemoryCache();
@@ -585,7 +592,7 @@ app.MapPost("/api/ops/affiliates/trial", async (HttpContext ctx, IOnboardingServ
     }
 });
 
-app.MapPost("/api/ops/impersonate/{affiliateId:guid}", async (HttpContext ctx, IPlatformAdminService opsService, Guid affiliateId) =>
+app.MapPost("/api/ops/impersonate/{affiliateId:guid}", async (HttpContext ctx, IPlatformAdminService opsService, Guid affiliateId, Guid? ticketId) =>
 {
     if (ctx.User.FindFirst("platform_admin")?.Value != "true")
         return Results.Forbid();
@@ -596,7 +603,7 @@ app.MapPost("/api/ops/impersonate/{affiliateId:guid}", async (HttpContext ctx, I
 
     try
     {
-        var session = await opsService.StartImpersonationAsync(sub, email, affiliateId);
+        var session = await opsService.StartImpersonationAsync(sub, email, affiliateId, ticketId);
         return Results.Ok(session);
     }
     catch (InvalidOperationException ex)
@@ -6067,6 +6074,7 @@ Maalca.Api.Endpoints.WorkEndpoints.MapWorkEndpoints(app);
 Maalca.Api.Endpoints.ReaderEndpoints.MapReaderEndpoints(app);
 Maalca.Api.Endpoints.FiscalEndpoints.MapFiscalEndpoints(app);
 Maalca.Api.Endpoints.SupportEndpoints.MapSupportEndpoints(app);
+Maalca.Api.Endpoints.ChangeHistoryEndpoints.MapChangeHistoryEndpoints(app);
 
 app.MapGet("/health", () =>
 {
