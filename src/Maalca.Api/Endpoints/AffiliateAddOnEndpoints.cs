@@ -1,7 +1,7 @@
 using Maalca.Application.Common.DTOs;
 using Maalca.Application.Common.Interfaces;
 using Maalca.Application.Services;
-using Maalca.Domain.Enums;
+using Maalca.Domain.Entities;
 
 namespace Maalca.Api.Endpoints;
 
