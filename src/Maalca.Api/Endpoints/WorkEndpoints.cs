@@ -23,7 +23,7 @@ public static class WorkEndpoints
         services.AddScoped<IWorkExportService, WorkExportService>();
         services.AddScoped<ILiteraryService, LiteraryService>();
         // Venta directa de obras (EPUB): checkout en la cuenta Connect de quien vende y descarga firmada.
-        services.AddSingleton<Maalca.Application.Creator.WorkDownloadTokens>();
+        services.AddSingleton<Maalca.Application.Creator.SignedIdTokens>();
         services.AddScoped<IWorkSalesService, Maalca.Application.Creator.WorkSalesService>();
         services.AddHttpClient(WorkExportService.HttpClientName, c =>
         {
@@ -319,6 +319,43 @@ public static class WorkEndpoints
             });
         }).RequireAuthorization();
 
+        // Invitación por correo (autor sin espacio todavía).
+        app.MapGet("/api/affiliates/{id:guid}/imprint/invitations", async (HttpContext ctx, IImprintService svc, Guid id) =>
+        {
+            if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () => Results.Ok(await svc.GetInvitationsAsync(id)));
+        }).RequireAuthorization();
+
+        app.MapPost("/api/affiliates/{id:guid}/imprint/invitations", async (HttpContext ctx, IImprintService svc, Guid id, InviteImprintByEmailRequest request) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () => Results.Ok(await svc.InviteByEmailAsync(id, request)));
+        }).RequireAuthorization();
+
+        app.MapPost("/api/affiliates/{id:guid}/imprint/invitations/{invitationId:guid}/resend", async (HttpContext ctx, IImprintService svc, Guid id, Guid invitationId) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () =>
+            {
+                var result = await svc.ResendInvitationAsync(id, invitationId);
+                return result is null ? NotFound() : Results.Ok(result);
+            });
+        }).RequireAuthorization();
+
+        app.MapPost("/api/affiliates/{id:guid}/imprint/invitations/{invitationId:guid}/revoke", async (HttpContext ctx, IImprintService svc, Guid id, Guid invitationId) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () => await svc.RevokeInvitationAsync(id, invitationId) ? Results.NoContent() : NotFound());
+        }).RequireAuthorization();
+
+        // Público: lo que ve quien abre el enlace del correo.
+        app.MapGet("/api/public/imprint-invitations/{token}", async (HttpContext ctx, IImprintService svc, string token) =>
+        {
+            ctx.Response.Headers.CacheControl = "private, no-store";
+            var result = await svc.GetPublicInvitationAsync(token);
+            return result is null ? NotFound() : Results.Ok(result);
+        });
+
         app.MapGet("/api/affiliates/{id:guid}/imprint/works", async (HttpContext ctx, IImprintService svc, Guid id) =>
         {
             if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
@@ -330,6 +367,13 @@ public static class WorkEndpoints
         {
             if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
             return Results.Ok(await svc.GetMyContractsAsync(id));
+        }).RequireAuthorization();
+
+        // El espacio de autor activo reclama una invitación por correo (enlace firmado): nace el contrato "invited".
+        app.MapPost("/api/affiliates/{id:guid}/imprint-contracts/claim", async (HttpContext ctx, IImprintService svc, Guid id, ClaimImprintInvitationRequest request) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () => Results.Ok(await svc.ClaimInvitationAsync(id, request.Token)));
         }).RequireAuthorization();
 
         app.MapPost("/api/affiliates/{id:guid}/imprint-contracts/{contractId:guid}/respond", async (HttpContext ctx, IImprintService svc, Guid id, Guid contractId, RespondImprintContractRequest request) =>

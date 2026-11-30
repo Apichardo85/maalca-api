@@ -21,6 +21,9 @@ public interface IReaderMailer
 
     /// <summary>Enlace de descarga de un libro comprado directo. seller = quien vende (sello o autor): su marca va en el correo.</summary>
     Task<bool> SendEbookPurchaseAsync(Affiliate seller, string email, string? name, string language, string title, string byline, string url);
+
+    /// <summary>Invitación de un sello a publicar con él (a alguien que quizá no tiene espacio todavía).</summary>
+    Task<bool> SendImprintInviteAsync(Affiliate imprint, string email, string? name, string url);
 }
 
 public record ReaderLetterRecipient(Guid ReaderId, string Email, string? Name, string Language, string UnsubscribeUrl);
@@ -85,6 +88,13 @@ public sealed class ReaderMailer : IReaderMailer
     {
         var payload = new { email, name, language, title, byline, url, author = Brand(seller) };
         var res = await PostAsync("ebook-purchase", payload);
+        return res is not null;
+    }
+
+    public async Task<bool> SendImprintInviteAsync(Affiliate imprint, string email, string? name, string url)
+    {
+        var payload = new { email, name, url, author = Brand(imprint) };
+        var res = await PostAsync("imprint-invite", payload);
         return res is not null;
     }
 

@@ -38,3 +38,32 @@ public class ImprintAuthor : AuditableEntity
     public Affiliate? Imprint { get; set; }
     public Affiliate? Author { get; set; }
 }
+
+/// <summary>
+/// Invitación de un sello a alguien que todavía no tiene espacio de autor: se manda por correo con un enlace
+/// firmado (id de esta fila). Al reclamarla desde su espacio de autor (nuevo o existente) se crea el contrato
+/// ImprintAuthor con estos términos en estado "invited", y el autor lo acepta o rechaza en su panel como siempre.
+/// Enlace por llave: ClaimedAuthorId y ContractId; el correo solo sirve para entregar el enlace.
+/// </summary>
+public class ImprintInvitation : AuditableEntity
+{
+    public Guid ImprintId { get; set; }
+    public string Email { get; set; } = string.Empty;
+    public string? Name { get; set; }
+
+    public decimal RoyaltyEbookPercent { get; set; }
+    public decimal RoyaltyPrintPercent { get; set; }
+    public string Rights { get; set; } = "ebook";
+    public DateTime? StartsOn { get; set; }
+    public DateTime? EndsOn { get; set; }
+    public string? Notes { get; set; }
+
+    /// <summary>"pending" | "claimed" | "revoked".</summary>
+    public string Status { get; set; } = "pending";
+    public Guid? ClaimedAuthorId { get; set; }
+    public Guid? ContractId { get; set; }
+    public DateTime? ClaimedAt { get; set; }
+    public DateTime? LastSentAt { get; set; }
+
+    public Affiliate? Imprint { get; set; }
+}

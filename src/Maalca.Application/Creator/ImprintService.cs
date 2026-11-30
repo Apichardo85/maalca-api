@@ -24,8 +24,15 @@ public class ImprintService : IImprintService
     private static readonly string[] OpenStatuses = { "invited", "active" };
 
     private readonly AppDbContext _db;
+    private readonly IReaderMailer _mailer;
+    private readonly SignedIdTokens _tokens;
 
-    public ImprintService(AppDbContext db) => _db = db;
+    public ImprintService(AppDbContext db, IReaderMailer mailer, SignedIdTokens tokens)
+    {
+        _db = db;
+        _mailer = mailer;
+        _tokens = tokens;
+    }
 
     // ── Lado del sello ───────────────────────────────────────────────────────────
 
@@ -49,11 +56,19 @@ public class ImprintService : IImprintService
             .Select(a => new { a.Id, a.BusinessType })
             .FirstOrDefaultAsync()
             ?? throw new ArgumentException($"Sello: no hay ningún espacio en maalca.com/{slug}.");
-        if (author.Id == imprintId) throw new ArgumentException("Sello: las obras del propio sello no necesitan contrato.");
-        if (author.BusinessType != BusinessType.Creator)
+        return await InviteAuthorAsync(imprintId, author.Id, author.BusinessType,
+            r.RoyaltyEbookPercent, r.RoyaltyPrintPercent, r.Rights, r.StartsOn, r.EndsOn, r.Notes);
+    }
+
+    /// <summary>Crea (o reabre) la invitación de contrato a un espacio de autor ya existente, enlazado por llave.</summary>
+    private async Task<ImprintContractDto> InviteAuthorAsync(Guid imprintId, Guid authorId, BusinessType authorType,
+        decimal ebook, decimal print, IReadOnlyList<string>? rights, DateTime? startsOn, DateTime? endsOn, string? notes)
+    {
+        if (authorId == imprintId) throw new ArgumentException("Sello: las obras del propio sello no necesitan contrato.");
+        if (authorType != BusinessType.Creator)
             throw new ArgumentException("Sello: ese espacio no es de un autor.");
 
-        var contract = await _db.ImprintAuthors.FirstOrDefaultAsync(c => c.ImprintId == imprintId && c.AuthorId == author.Id);
+        var contract = await _db.ImprintAuthors.FirstOrDefaultAsync(c => c.ImprintId == imprintId && c.AuthorId == authorId);
         if (contract is not null && OpenStatuses.Contains(contract.Status))
             throw new ArgumentException(contract.Status == "active"
                 ? "Sello: ya hay un contrato activo con ese autor."
@@ -61,7 +76,7 @@ public class ImprintService : IImprintService
 
         if (contract is null)
         {
-            contract = new ImprintAuthor { Id = Guid.NewGuid(), ImprintId = imprintId, AuthorId = author.Id, CreatedAt = DateTime.UtcNow };
+            contract = new ImprintAuthor { Id = Guid.NewGuid(), ImprintId = imprintId, AuthorId = authorId, CreatedAt = DateTime.UtcNow };
             _db.ImprintAuthors.Add(contract);
         }
         else
@@ -71,11 +86,140 @@ public class ImprintService : IImprintService
             contract.RespondedAt = null;
             contract.EndedAt = null;
         }
-        ApplyTerms(contract, r.RoyaltyEbookPercent, r.RoyaltyPrintPercent, r.Rights, r.StartsOn, r.EndsOn, r.Notes);
+        ApplyTerms(contract, ebook, print, rights, startsOn, endsOn, notes);
         contract.Status = "invited";
         await _db.SaveChangesAsync();
         return (await GetContractAsync(contract.Id))!;
     }
+
+    // ── Invitación por correo (autor sin espacio todavía) ─────────────────────────
+
+    public async Task<IReadOnlyList<ImprintInvitationDto>> GetInvitationsAsync(Guid imprintId)
+    {
+        await RequirePublisherAsync(imprintId);
+        var rows = await _db.ImprintInvitations.AsNoTracking()
+            .Where(i => i.ImprintId == imprintId && i.Status != "revoked")
+            .OrderBy(i => i.Status == "pending" ? 0 : 1).ThenByDescending(i => i.CreatedAt)
+            .Take(100)
+            .ToListAsync();
+        return rows.Select(ToInvitationDto).ToList();
+    }
+
+    public async Task<ImprintInvitationDto> InviteByEmailAsync(Guid imprintId, InviteImprintByEmailRequest r)
+    {
+        await RequirePublisherAsync(imprintId);
+        var email = (r.Email ?? string.Empty).Trim();
+        if (email.Length is 0 or > 256 || !System.Net.Mail.MailAddress.TryCreate(email, out _))
+            throw new ArgumentException("Sello: escribe un correo válido.");
+        var dup = await _db.ImprintInvitations.AnyAsync(i => i.ImprintId == imprintId && i.Status == "pending" && i.Email.ToLower() == email.ToLower());
+        if (dup) throw new ArgumentException("Sello: ya hay una invitación pendiente para ese correo. Reenvíala desde la lista.");
+
+        // Los términos se validan igual que un contrato.
+        var probe = new ImprintAuthor();
+        ApplyTerms(probe, r.RoyaltyEbookPercent, r.RoyaltyPrintPercent, r.Rights, r.StartsOn, r.EndsOn, r.Notes);
+        var name = r.Name?.Trim();
+
+        var inv = new ImprintInvitation
+        {
+            ImprintId = imprintId,
+            Email = email,
+            Name = string.IsNullOrEmpty(name) ? null : name.Length > 200 ? name[..200] : name,
+            RoyaltyEbookPercent = probe.RoyaltyEbookPercent,
+            RoyaltyPrintPercent = probe.RoyaltyPrintPercent,
+            Rights = probe.Rights,
+            StartsOn = probe.StartsOn,
+            EndsOn = probe.EndsOn,
+            Notes = probe.Notes,
+            Status = "pending",
+        };
+        _db.ImprintInvitations.Add(inv);
+        await _db.SaveChangesAsync();
+        await SendInvitationAsync(inv);
+        return ToInvitationDto(inv);
+    }
+
+    public async Task<ImprintInvitationDto?> ResendInvitationAsync(Guid imprintId, Guid invitationId)
+    {
+        await RequirePublisherAsync(imprintId);
+        var inv = await _db.ImprintInvitations.FirstOrDefaultAsync(i => i.Id == invitationId && i.ImprintId == imprintId);
+        if (inv is null) return null;
+        if (inv.Status != "pending") throw new ArgumentException("Sello: esa invitación ya no está pendiente.");
+        if (!await SendInvitationAsync(inv)) throw new ArgumentException("Sello: no se pudo mandar el correo. Intenta de nuevo en un momento.");
+        return ToInvitationDto(inv);
+    }
+
+    public async Task<bool> RevokeInvitationAsync(Guid imprintId, Guid invitationId)
+    {
+        await RequirePublisherAsync(imprintId);
+        var inv = await _db.ImprintInvitations.FirstOrDefaultAsync(i => i.Id == invitationId && i.ImprintId == imprintId && i.Status == "pending");
+        if (inv is null) return false;
+        inv.Status = "revoked";
+        inv.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return true;
+    }
+
+    public async Task<PublicImprintInvitationDto?> GetPublicInvitationAsync(string token)
+    {
+        var id = _tokens.Read(SignedIdTokens.ImprintInvite, token);
+        if (id is null) return null;
+        var inv = await _db.ImprintInvitations.AsNoTracking().Include(i => i.Imprint).FirstOrDefaultAsync(i => i.Id == id);
+        if (inv?.Imprint is null) return null;
+        string? claimedSlug = null;
+        if (inv.ClaimedAuthorId is Guid authorId)
+            claimedSlug = await _db.Affiliates.AsNoTracking().Where(a => a.Id == authorId).Select(a => a.Slug).FirstOrDefaultAsync();
+        return new PublicImprintInvitationDto(
+            inv.Status, inv.Imprint.Name, inv.Imprint.Slug, string.IsNullOrWhiteSpace(inv.Imprint.LogoUrl) ? inv.Imprint.Logo : inv.Imprint.LogoUrl,
+            inv.Name, inv.RoyaltyEbookPercent, inv.RoyaltyPrintPercent, SplitRights(inv.Rights), inv.StartsOn, inv.EndsOn, inv.Notes, claimedSlug);
+    }
+
+    public async Task<ImprintContractDto> ClaimInvitationAsync(Guid authorId, string token)
+    {
+        var id = _tokens.Read(SignedIdTokens.ImprintInvite, token)
+            ?? throw new ArgumentException("Sello: el enlace de la invitación no es válido.");
+        var inv = await _db.ImprintInvitations.FirstOrDefaultAsync(i => i.Id == id)
+            ?? throw new ArgumentException("Sello: esa invitación ya no existe.");
+        if (inv.Status == "revoked") throw new ArgumentException("Sello: el sello retiró esta invitación.");
+        if (inv.Status == "claimed")
+        {
+            if (inv.ClaimedAuthorId == authorId && inv.ContractId is Guid existing)
+                return (await GetContractAsync(existing))!;
+            throw new ArgumentException("Sello: esta invitación ya la usó otro espacio.");
+        }
+
+        var author = await _db.Affiliates.AsNoTracking().Where(a => a.Id == authorId).Select(a => new { a.Id, a.BusinessType }).FirstOrDefaultAsync()
+            ?? throw new ArgumentException("Sello: no encontramos tu espacio.");
+        var contract = await InviteAuthorAsync(inv.ImprintId, author.Id, author.BusinessType,
+            inv.RoyaltyEbookPercent, inv.RoyaltyPrintPercent, SplitRights(inv.Rights), inv.StartsOn, inv.EndsOn, inv.Notes);
+
+        inv.Status = "claimed";
+        inv.ClaimedAuthorId = author.Id;
+        inv.ContractId = contract.Id;
+        inv.ClaimedAt = DateTime.UtcNow;
+        inv.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return contract;
+    }
+
+    private async Task<bool> SendInvitationAsync(ImprintInvitation inv)
+    {
+        var web = ReaderMailer.WebUrl;
+        if (string.IsNullOrWhiteSpace(web)) return false;
+        var imprint = inv.Imprint ?? await _db.Affiliates.AsNoTracking().FirstAsync(a => a.Id == inv.ImprintId);
+        var url = $"{web}/editorial/invitacion/{Uri.EscapeDataString(_tokens.Issue(SignedIdTokens.ImprintInvite, inv.Id))}";
+        var sent = await _mailer.SendImprintInviteAsync(imprint, inv.Email, inv.Name, url);
+        if (sent)
+        {
+            inv.LastSentAt = DateTime.UtcNow;
+            inv.UpdatedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync();
+        }
+        return sent;
+    }
+
+    private static ImprintInvitationDto ToInvitationDto(ImprintInvitation i) => new(
+        i.Id, i.Email, i.Name, i.Status, i.RoyaltyEbookPercent, i.RoyaltyPrintPercent, SplitRights(i.Rights),
+        i.StartsOn, i.EndsOn, i.Notes, i.CreatedAt, i.LastSentAt, i.ClaimedAt, i.ContractId);
 
     public async Task<ImprintContractDto?> UpdateTermsAsync(Guid imprintId, Guid contractId, UpdateImprintContractRequest r)
     {

@@ -81,6 +81,8 @@ public class AppDbContext : DbContext
     public DbSet<WorkTranslationSettings> WorkTranslationSettings => Set<WorkTranslationSettings>();
     public DbSet<WorkChapterTranslation> WorkChapterTranslations => Set<WorkChapterTranslation>();
     public DbSet<ImprintAuthor> ImprintAuthors => Set<ImprintAuthor>();
+    public DbSet<ImprintInvitation> ImprintInvitations => Set<ImprintInvitation>();
+    public DbSet<PlatformSettings> PlatformSettings => Set<PlatformSettings>();
     public DbSet<LiteraryProfile> LiteraryProfiles => Set<LiteraryProfile>();
     public DbSet<ImprintCollection> ImprintCollections => Set<ImprintCollection>();
     public DbSet<Reader> Readers => Set<Reader>();
@@ -959,6 +961,30 @@ public class AppDbContext : DbContext
             entity.HasOne(e => e.Imprint).WithMany().HasForeignKey(e => e.ImprintId).OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(e => new { e.ImprintId, e.Slug }).IsUnique();
             entity.HasIndex(e => new { e.ImprintId, e.SortOrder });
+        });
+
+        modelBuilder.Entity<ImprintInvitation>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Email).IsRequired().HasMaxLength(256);
+            entity.Property(e => e.Name).HasMaxLength(200);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Rights).IsRequired().HasMaxLength(100);
+            entity.Property(e => e.Notes).HasMaxLength(2000);
+            entity.Property(e => e.RoyaltyEbookPercent).HasPrecision(5, 2);
+            entity.Property(e => e.RoyaltyPrintPercent).HasPrecision(5, 2);
+            entity.HasOne(e => e.Imprint).WithMany().HasForeignKey(e => e.ImprintId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.ClaimedAuthorId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<ImprintAuthor>().WithMany().HasForeignKey(e => e.ContractId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => new { e.ImprintId, e.Status });
+        });
+
+        modelBuilder.Entity<PlatformSettings>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).ValueGeneratedNever();
+            entity.Property(e => e.UpdatedBy).HasMaxLength(256);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.EditorialImprintId).OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<ImprintAuthor>(entity =>

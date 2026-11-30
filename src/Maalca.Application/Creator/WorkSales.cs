@@ -1,67 +1,15 @@
 using System.Net.Mail;
-using System.Security.Cryptography;
-using System.Text;
 using Maalca.Application.Common.DTOs;
 using Maalca.Application.Common.Interfaces;
 using Maalca.Domain.Entities;
 using Maalca.Domain.Enums;
 using Maalca.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Stripe;
 using Stripe.Checkout;
 
 namespace Maalca.Application.Creator;
-
-/// <summary>
-/// Enlace de descarga de una compra: id de la compra firmado con HMAC (llave derivada de Jwt:Key con rótulo propio,
-/// igual que ReaderTokens). Sin vencimiento: lo que limita es el tope de descargas de la compra.
-/// </summary>
-public sealed class WorkDownloadTokens
-{
-    private readonly byte[] _key;
-
-    public WorkDownloadTokens(IConfiguration config)
-    {
-        var secret = config["Jwt:Key"] ?? "MaalcaSecretKey12345678901234567890";
-        _key = SHA256.HashData(Encoding.UTF8.GetBytes("maalca-ebook-download-v1|" + secret));
-    }
-
-    public string Issue(Guid purchaseId)
-    {
-        var payload = purchaseId.ToByteArray();
-        var sig = HMACSHA256.HashData(_key, payload);
-        return B64(payload) + "." + B64(sig[..16]);
-    }
-
-    public Guid? Read(string? token)
-    {
-        if (string.IsNullOrWhiteSpace(token) || token.Length > 100) return null;
-        var dot = token.IndexOf('.');
-        if (dot <= 0 || dot == token.Length - 1) return null;
-        try
-        {
-            var payload = FromB64(token[..dot]);
-            var sig = FromB64(token[(dot + 1)..]);
-            if (payload.Length != 16 || sig.Length != 16) return null;
-            var expected = HMACSHA256.HashData(_key, payload)[..16];
-            return CryptographicOperations.FixedTimeEquals(expected, sig) ? new Guid(payload) : null;
-        }
-        catch (FormatException)
-        {
-            return null;
-        }
-    }
-
-    private static string B64(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-
-    private static byte[] FromB64(string s)
-    {
-        var t = s.Replace('-', '+').Replace('_', '/');
-        return Convert.FromBase64String(t.PadRight(t.Length + (4 - t.Length % 4) % 4, '='));
-    }
-}
 
 public class WorkSalesService : IWorkSalesService
 {
@@ -73,10 +21,10 @@ public class WorkSalesService : IWorkSalesService
     private readonly AppDbContext _db;
     private readonly IWorkExportService _export;
     private readonly IReaderMailer _mailer;
-    private readonly WorkDownloadTokens _tokens;
+    private readonly SignedIdTokens _tokens;
     private readonly ILogger<WorkSalesService> _logger;
 
-    public WorkSalesService(AppDbContext db, IWorkExportService export, IReaderMailer mailer, WorkDownloadTokens tokens, ILogger<WorkSalesService> logger)
+    public WorkSalesService(AppDbContext db, IWorkExportService export, IReaderMailer mailer, SignedIdTokens tokens, ILogger<WorkSalesService> logger)
     {
         _db = db;
         _export = export;
@@ -319,7 +267,7 @@ public class WorkSalesService : IWorkSalesService
 
     public async Task<WorkPurchaseAccessDto?> GetByTokenAsync(string token)
     {
-        var id = _tokens.Read(token);
+        var id = _tokens.Read(SignedIdTokens.EbookDownload, token);
         if (id is null) return null;
         var purchase = await _db.WorkPurchases.Include(p => p.Work).FirstOrDefaultAsync(p => p.Id == id);
         return purchase is null ? null : await AccessAsync(purchase);
@@ -327,7 +275,7 @@ public class WorkSalesService : IWorkSalesService
 
     public async Task<WorkExportFileDto?> DownloadAsync(string token, string? language, CancellationToken ct = default)
     {
-        var id = _tokens.Read(token);
+        var id = _tokens.Read(SignedIdTokens.EbookDownload, token);
         if (id is null) return null;
         var purchase = await _db.WorkPurchases.FirstOrDefaultAsync(p => p.Id == id, ct);
         if (purchase is null || purchase.Status != "paid") return null;
@@ -375,7 +323,7 @@ public class WorkSalesService : IWorkSalesService
         var work = purchase.Work ?? await _db.Works.AsNoTracking().FirstAsync(w => w.Id == purchase.WorkId);
         var seller = await _db.Affiliates.AsNoTracking().FirstAsync(a => a.Id == purchase.SellerAffiliateId);
         var author = await _db.Affiliates.AsNoTracking().FirstAsync(a => a.Id == work.AffiliateId);
-        var url = $"{web}/{author.Slug}/obras/{work.Slug}/compra?t={Uri.EscapeDataString(_tokens.Issue(purchase.Id))}";
+        var url = $"{web}/{author.Slug}/obras/{work.Slug}/compra?t={Uri.EscapeDataString(_tokens.Issue(SignedIdTokens.EbookDownload, purchase.Id))}";
         var title = purchase.Language == "en" && !string.IsNullOrWhiteSpace(work.TitleEn) ? work.TitleEn! : work.Title;
         return await _mailer.SendEbookPurchaseAsync(seller, purchase.BuyerEmail, purchase.BuyerName, purchase.Language, title, work.Byline ?? author.Name, url);
     }
@@ -398,7 +346,7 @@ public class WorkSalesService : IWorkSalesService
         var title = purchase.Language == "en" && !string.IsNullOrWhiteSpace(work.TitleEn) ? work.TitleEn! : work.Title;
         return new WorkPurchaseAccessDto(
             purchase.Status,
-            paid ? _tokens.Issue(purchase.Id) : null,
+            paid ? _tokens.Issue(SignedIdTokens.EbookDownload, purchase.Id) : null,
             title,
             work.Byline ?? author.Name,
             author.Slug,

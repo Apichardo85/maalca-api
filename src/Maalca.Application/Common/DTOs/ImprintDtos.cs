@@ -75,3 +75,48 @@ public record ImprintWorkDto(
     // Colección del sello en la que está (la asigna el editor).
     Guid? CollectionId = null,
     bool Announce = false);
+
+// ── Invitación por correo ───────────────────────────────────────────────────────
+
+public record InviteImprintByEmailRequest(
+    string Email,
+    string? Name,
+    decimal RoyaltyEbookPercent,
+    decimal RoyaltyPrintPercent,
+    IReadOnlyList<string>? Rights,
+    DateTime? StartsOn,
+    DateTime? EndsOn,
+    string? Notes);
+
+public record ImprintInvitationDto(
+    Guid Id,
+    string Email,
+    string? Name,
+    string Status,
+    decimal RoyaltyEbookPercent,
+    decimal RoyaltyPrintPercent,
+    IReadOnlyList<string> Rights,
+    DateTime? StartsOn,
+    DateTime? EndsOn,
+    string? Notes,
+    DateTime CreatedAt,
+    DateTime? LastSentAt,
+    DateTime? ClaimedAt,
+    Guid? ContractId);
+
+/// <summary>ClaimedAuthorSlug: si ya se reclamó, el espacio que la reclamó (para mandarlo a su panel).</summary>
+public record PublicImprintInvitationDto(
+    string Status,
+    string ImprintName,
+    string ImprintSlug,
+    string? ImprintLogoUrl,
+    string? InvitedName,
+    decimal RoyaltyEbookPercent,
+    decimal RoyaltyPrintPercent,
+    IReadOnlyList<string> Rights,
+    DateTime? StartsOn,
+    DateTime? EndsOn,
+    string? Notes,
+    string? ClaimedAuthorSlug);
+
+public record ClaimImprintInvitationRequest(string Token);
