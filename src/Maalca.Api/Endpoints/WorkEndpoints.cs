@@ -22,6 +22,9 @@ public static class WorkEndpoints
         services.AddScoped<IImprintService, ImprintService>();
         services.AddScoped<IWorkExportService, WorkExportService>();
         services.AddScoped<ILiteraryService, LiteraryService>();
+        // Venta directa de obras (EPUB): checkout en la cuenta Connect de quien vende y descarga firmada.
+        services.AddSingleton<Maalca.Application.Creator.WorkDownloadTokens>();
+        services.AddScoped<IWorkSalesService, Maalca.Application.Creator.WorkSalesService>();
         services.AddHttpClient(WorkExportService.HttpClientName, c =>
         {
             c.Timeout = TimeSpan.FromSeconds(20);
@@ -215,6 +218,70 @@ public static class WorkEndpoints
             });
         }).RequireAuthorization();
 
+        // ── Venta directa (EPUB) ────────────────────────────────────────────────────
+        // Ver: autor o sello. Cambiar el precio: solo quien vende (el servicio lo decide) y no Staff.
+        app.MapGet("/api/affiliates/{id:guid}/works/{workId:guid}/direct-sale", async (HttpContext ctx, IWorkSalesService svc, Guid id, Guid workId, CancellationToken ct) =>
+        {
+            if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+            var result = await svc.GetSettingsAsync(id, workId, ct);
+            return result is null ? NotFound() : Results.Ok(result);
+        }).RequireAuthorization();
+
+        app.MapPut("/api/affiliates/{id:guid}/works/{workId:guid}/direct-sale", async (HttpContext ctx, IWorkSalesService svc, Guid id, Guid workId, UpdateWorkDirectSaleRequest request, CancellationToken ct) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await SaleGuard(async () =>
+            {
+                var result = await svc.UpdateSettingsAsync(id, workId, request, ct);
+                return result is null ? NotFound() : Results.Ok(result);
+            });
+        }).RequireAuthorization();
+
+        app.MapGet("/api/affiliates/{id:guid}/works/purchases", async (HttpContext ctx, IWorkSalesService svc, Guid id, Guid? workId) =>
+        {
+            if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+            return Results.Ok(await svc.ListPurchasesAsync(id, workId));
+        }).RequireAuthorization();
+
+        app.MapPost("/api/affiliates/{id:guid}/works/purchases/{purchaseId:guid}/resend", async (HttpContext ctx, IWorkSalesService svc, Guid id, Guid purchaseId) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await svc.ResendAsync(id, purchaseId)
+                ? Results.Ok(new { sent = true })
+                : Results.Json(new { error = new { code = "NOT_SENT", message = "No se pudo reenviar (compra no pagada o correo sin configurar)." } }, statusCode: 409);
+        }).RequireAuthorization();
+
+        // Público: comprar, volver de Stripe, ver la compra y descargar.
+        app.MapPost("/api/public/affiliates/{slug}/works/{workSlug}/checkout", async (IWorkSalesService svc, string slug, string workSlug, CreateWorkCheckoutRequest request, CancellationToken ct) =>
+            await SaleGuard(async () =>
+            {
+                var result = await svc.CreateCheckoutAsync(slug, workSlug, request, ct);
+                return result is null ? NotFound() : Results.Ok(result);
+            }));
+
+        app.MapGet("/api/public/ebook-purchases/session/{sessionId}", async (HttpContext ctx, IWorkSalesService svc, string sessionId) =>
+        {
+            ctx.Response.Headers.CacheControl = "private, no-store";
+            var result = await svc.GetBySessionAsync(sessionId);
+            return result is null ? NotFound() : Results.Ok(result);
+        });
+
+        app.MapGet("/api/public/ebook-purchases/{token}", async (HttpContext ctx, IWorkSalesService svc, string token) =>
+        {
+            ctx.Response.Headers.CacheControl = "private, no-store";
+            var result = await svc.GetByTokenAsync(token);
+            return result is null ? NotFound() : Results.Ok(result);
+        });
+
+        app.MapGet("/api/public/ebook-purchases/{token}/epub", async (HttpContext ctx, IWorkSalesService svc, string token, string? lang, CancellationToken ct) =>
+            await SaleGuard(async () =>
+            {
+                var file = await svc.DownloadAsync(token, lang, ct);
+                if (file is null) return NotFound();
+                ctx.Response.Headers.CacheControl = "private, no-store";
+                return Results.File(file.Bytes, file.ContentType, file.FileName);
+            }));
+
         // ── Sello editorial: lado del sello (el negocio activo es Publisher) ────────
         app.MapGet("/api/affiliates/{id:guid}/imprint/authors", async (HttpContext ctx, IImprintService svc, Guid id) =>
         {
@@ -406,6 +473,13 @@ public static class WorkEndpoints
     {
         try { return await Guard(action); }
         catch (InvalidOperationException ex) { return Results.Json(new { error = new { code = "NOT_AN_IMPRINT", message = ex.Message } }, statusCode: 403); }
+    }
+
+    private static async Task<IResult> SaleGuard(Func<Task<IResult>> action)
+    {
+        try { return await action(); }
+        catch (ArgumentException ex) { return Results.BadRequest(new { error = new { code = "INVALID_INPUT", message = ex.Message } }); }
+        catch (InvalidOperationException ex) { return Results.Conflict(new { error = new { code = "CONFLICT", message = ex.Message } }); }
     }
 
     private static async Task<IResult> Guard(Func<Task<IResult>> action)

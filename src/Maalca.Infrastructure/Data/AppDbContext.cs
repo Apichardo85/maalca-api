@@ -76,6 +76,7 @@ public class AppDbContext : DbContext
     public DbSet<CommunityProgram> CommunityPrograms => Set<CommunityProgram>();
     public DbSet<VehicleListing> VehicleListings => Set<VehicleListing>();
     public DbSet<Work> Works => Set<Work>();
+    public DbSet<WorkPurchase> WorkPurchases => Set<WorkPurchase>();
     public DbSet<WorkChapter> WorkChapters => Set<WorkChapter>();
     public DbSet<WorkTranslationSettings> WorkTranslationSettings => Set<WorkTranslationSettings>();
     public DbSet<WorkChapterTranslation> WorkChapterTranslations => Set<WorkChapterTranslation>();
@@ -868,6 +869,26 @@ public class AppDbContext : DbContext
         });
 
         // Work / WorkChapter -- obras de un negocio Creator (autor) y sus capítulos. Ver Work.cs.
+        modelBuilder.Entity<WorkPurchase>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Format).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Currency).IsRequired().HasMaxLength(3);
+            entity.Property(e => e.Amount).HasPrecision(10, 2);
+            entity.Property(e => e.BuyerName).HasMaxLength(200);
+            entity.Property(e => e.BuyerEmail).IsRequired().HasMaxLength(256);
+            entity.Property(e => e.Language).HasMaxLength(5);
+            entity.Property(e => e.StripeCheckoutSessionId).HasMaxLength(255);
+            entity.Property(e => e.StripePaymentIntentId).HasMaxLength(255);
+            entity.HasOne(e => e.Work).WithMany().HasForeignKey(e => e.WorkId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Seller).WithMany().HasForeignKey(e => e.SellerAffiliateId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => e.StripeCheckoutSessionId).IsUnique().HasFilter("\"StripeCheckoutSessionId\" IS NOT NULL");
+            entity.HasIndex(e => e.StripePaymentIntentId);
+            entity.HasIndex(e => new { e.SellerAffiliateId, e.Status, e.CreatedAt });
+            entity.HasIndex(e => new { e.WorkId, e.Status });
+        });
+
         modelBuilder.Entity<Work>(entity =>
         {
             entity.HasKey(e => e.Id);
@@ -880,6 +901,7 @@ public class AppDbContext : DbContext
             entity.Property(e => e.CoverUrl).HasMaxLength(500);
             entity.Property(e => e.CoverUrlEn).HasMaxLength(500);
             entity.Property(e => e.Isbn).HasMaxLength(20);
+            entity.Property(e => e.EbookPriceUsd).HasPrecision(10, 2);
             entity.Property(e => e.Imprint).HasMaxLength(120);
             entity.Property(e => e.Byline).HasMaxLength(120);
             entity.Property(e => e.ContentNotice).HasMaxLength(300);

@@ -18,6 +18,9 @@ public interface IReaderMailer
 
     /// <summary>Una carta a varios lectores en una sola llamada (la web la parte en lotes de Resend). Devuelve los ids que salieron.</summary>
     Task<IReadOnlyCollection<Guid>> SendLetterAsync(Affiliate author, ReaderLetter letter, IReadOnlyList<ReaderLetterRecipient> recipients);
+
+    /// <summary>Enlace de descarga de un libro comprado directo. seller = quien vende (sello o autor): su marca va en el correo.</summary>
+    Task<bool> SendEbookPurchaseAsync(Affiliate seller, string email, string? name, string language, string title, string byline, string url);
 }
 
 public record ReaderLetterRecipient(Guid ReaderId, string Email, string? Name, string Language, string UnsubscribeUrl);
@@ -76,6 +79,13 @@ public sealed class ReaderMailer : IReaderMailer
             _logger.LogWarning(ex, "[ReaderMailer] respuesta de reader-letter no es JSON");
         }
         return Array.Empty<Guid>();
+    }
+
+    public async Task<bool> SendEbookPurchaseAsync(Affiliate seller, string email, string? name, string language, string title, string byline, string url)
+    {
+        var payload = new { email, name, language, title, byline, url, author = Brand(seller) };
+        var res = await PostAsync("ebook-purchase", payload);
+        return res is not null;
     }
 
     private static object Brand(Affiliate a) => new

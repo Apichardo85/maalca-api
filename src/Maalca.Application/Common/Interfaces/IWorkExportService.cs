@@ -10,4 +10,5 @@ public interface IWorkExportService
 {
     Task<WorkExportPreflightDto?> PreflightAsync(Guid affiliateId, Guid workId, string? language, CancellationToken ct = default);
     Task<WorkExportFileDto?> BuildEpubAsync(Guid affiliateId, Guid workId, string? language, CancellationToken ct = default);
+    Task<WorkExportFileDto?> BuildEpubForBuyerAsync(Guid workId, string? language, string licensee, CancellationToken ct = default);
 }

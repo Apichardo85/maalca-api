@@ -153,7 +153,9 @@ public record PublicWorkDto(
     // Idiomas en que se puede leer esta obra ("es" + los que tienen algún capítulo traducido y publicado).
     IReadOnlyList<string>? Languages = null,
     // Crédito de la traducción en ese idioma (null = la web pone el texto por defecto).
-    string? TranslationCredit = null
+    string? TranslationCredit = null,
+    // Venta directa del EPUB (null = no se vende aquí).
+    PublicEbookSaleDto? EbookSale = null
 );
 
 /// <summary>Un capítulo legible. Solo existe si el servidor decidió que se puede leer ahora.</summary>

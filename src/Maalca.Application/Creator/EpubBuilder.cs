@@ -20,7 +20,8 @@ public sealed record EpubBook(
     bool Poetry,                // poemario: sin sangría ni justificado, los versos se respetan
     EpubImage? Cover,
     IReadOnlyList<EpubChapter> Chapters,
-    DateTime ModifiedUtc);
+    DateTime ModifiedUtc,
+    string? Licensee = null);   // venta directa: "Nombre <correo>" del comprador, sale en los créditos
 
 public sealed record EpubImage(byte[] Bytes, string MediaType, string Extension);
 
@@ -224,6 +225,8 @@ public static class EpubBuilder
         if (!string.IsNullOrWhiteSpace(b.Isbn))
             sb.Append("<p>ISBN ").Append(Esc(b.Isbn)).Append(" (").Append(Esc(t.Ebook)).Append(")</p>\n");
         sb.Append("<p>").Append(Esc(t.Edition)).Append(' ').Append(b.ModifiedUtc.Year.ToString(CultureInfo.InvariantCulture)).Append("</p>\n");
+        if (!string.IsNullOrWhiteSpace(b.Licensee))
+            sb.Append("<p class=\"licensee\">").Append(Esc(t.LicensedTo)).Append(' ').Append(Esc(b.Licensee)).Append(". ").Append(Esc(t.PersonalUse)).Append("</p>\n");
         sb.Append("</section>");
         return sb.ToString();
     }
@@ -291,7 +294,8 @@ public static class EpubBuilder
 
     private sealed record Texts(
         string Cover, string Copyright, string Contents, string Start, string Chapter, string OriginalTitle,
-        string Reproduction, string PublishedBy, string Ebook, string Edition, string RightsHolderFormat)
+        string Reproduction, string PublishedBy, string Ebook, string Edition, string RightsHolderFormat,
+        string LicensedTo, string PersonalUse)
     {
         public string RightsLine(int? year, string author)
             => string.Format(CultureInfo.InvariantCulture, RightsHolderFormat, year?.ToString(CultureInfo.InvariantCulture) ?? DateTime.UtcNow.Year.ToString(CultureInfo.InvariantCulture), author);
@@ -301,11 +305,13 @@ public static class EpubBuilder
         private static readonly Texts Es = new(
             "Portada", "Créditos", "Índice", "Comienzo", "Capítulo", "Título original",
             "Queda prohibida la reproducción total o parcial de esta obra por cualquier medio sin la autorización escrita del titular de los derechos.",
-            "Publicado por", "libro electrónico", "Edición digital,", "© {0} {1}. Todos los derechos reservados.");
+            "Publicado por", "libro electrónico", "Edición digital,", "© {0} {1}. Todos los derechos reservados.",
+            "Ejemplar de", "Para uso personal: no lo compartas ni lo subas a internet.");
 
         private static readonly Texts En = new(
             "Cover", "Copyright", "Contents", "Start", "Chapter", "Original title",
             "No part of this book may be reproduced in any form or by any means without written permission from the rights holder.",
-            "Published by", "ebook", "Digital edition,", "© {0} {1}. All rights reserved.");
+            "Published by", "ebook", "Digital edition,", "© {0} {1}. All rights reserved.",
+            "Copy licensed to", "For personal use: please do not share or upload it.");
     }
 }

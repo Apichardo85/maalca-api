@@ -30,11 +30,13 @@ public class StripeConnectService : IStripeConnectService
     private readonly IInvoiceService _invoiceService;
     private readonly IDonationService _donationService;
     private readonly Maalca.Application.Creator.IReaderClubService _readerClub;
+    private readonly IWorkSalesService _workSales;
 
     public StripeConnectService(AppDbContext db, IOrderService orderService, IInvoiceService invoiceService, IDonationService donationService,
-        Maalca.Application.Creator.IReaderClubService readerClub)
+        Maalca.Application.Creator.IReaderClubService readerClub, IWorkSalesService workSales)
     {
         _readerClub = readerClub;
+        _workSales = workSales;
         _db = db;
         _orderService = orderService;
         _invoiceService = invoiceService;
@@ -175,6 +177,15 @@ public class StripeConnectService : IStripeConnectService
                 session.CustomerDetails?.Name, session.CustomerDetails?.Email, session.CustomerDetails?.Phone);
             await _invoiceService.ConfirmFromWebhookAsync(session.Id, session.PaymentIntentId);
             await _donationService.ConfirmFromWebhookAsync(session.Id, session.PaymentIntentId);
+            await _workSales.ConfirmFromWebhookAsync(session.Id, session.PaymentIntentId,
+                session.CustomerDetails?.Name, session.CustomerDetails?.Email);
+        }
+
+        // Reembolso de una compra de obra: deja de descargar. No-op si el cargo no es de una obra.
+        if (stripeEvent.Type == "charge.refunded" && stripeEvent.Data.Object is Charge refunded
+            && refunded.Refunded && !string.IsNullOrEmpty(refunded.PaymentIntentId))
+        {
+            await _workSales.RefundFromWebhookAsync(refunded.PaymentIntentId);
         }
 
         // Membresía del club de lectores (suscripción en la cuenta del autor). No-op para cualquier otro evento.

@@ -57,6 +57,21 @@ public class WorkExportService : IWorkExportService
         return new WorkExportFileDto(bytes, plan.FileName, EpubBuilder.MediaType);
     }
 
+    /// <summary>
+    /// EPUB de una compra directa: el mismo libro que exporta el autor, con el comprador en los créditos.
+    /// Se arma desde el autor dueño (Work.AffiliateId) para que no dependa de si el sello sigue o no.
+    /// null = la obra ya no existe o no está lista en ese idioma.
+    /// </summary>
+    public async Task<WorkExportFileDto?> BuildEpubForBuyerAsync(Guid workId, string? language, string licensee, CancellationToken ct = default)
+    {
+        var authorId = await _db.Works.AsNoTracking().Where(w => w.Id == workId).Select(w => (Guid?)w.AffiliateId).FirstOrDefaultAsync(ct);
+        if (authorId is null) return null;
+        var plan = await PlanAsync(authorId.Value, workId, language, ct);
+        if (plan is null || !plan.Preflight.Ready) return null;
+        var bytes = EpubBuilder.Build(plan.Book with { Licensee = licensee });
+        return new WorkExportFileDto(bytes, plan.FileName, EpubBuilder.MediaType);
+    }
+
     // ── Plan: lee todo, revisa y arma el libro en memoria ─────────────────────────
 
     private sealed record ExportPlan(WorkExportPreflightDto Preflight, EpubBook Book, string FileName);

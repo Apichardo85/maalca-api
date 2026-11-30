@@ -54,6 +54,12 @@ public class Work : AuditableEntity
     /// portada, sin texto. Al publicarse deja de importar.
     /// </summary>
     public bool Announce { get; set; }
+    /// <summary>
+    /// Venta directa del EPUB en la página de la obra (USD). null = no se vende directo. La fija y la cobra quien
+    /// vende: el sello (ImprintId) si sale con sello, si no el autor; el cobro va a la cuenta Stripe Connect de ese
+    /// negocio. Ver WorkPurchase.cs.
+    /// </summary>
+    public decimal? EbookPriceUsd { get; set; }
     /// <summary>Sello de fuera de MaalCa (texto libre). Se ignora si hay ImprintId.</summary>
     public string? Imprint { get; set; }
     /// <summary>Nombre del autor como sale impreso en el libro ("Ciriaco Pichardo"). null = el nombre del espacio.</summary>

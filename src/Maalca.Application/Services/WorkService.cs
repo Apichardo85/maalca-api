@@ -321,8 +321,17 @@ public class WorkService : IWorkService
                 .FirstOrDefaultAsync();
             if (at is int n && refs.Any(c => c.Number == n && c.Readable)) continueAt = n;
         }
+        // Venta directa del EPUB: con precio y con la cuenta de quien vende (sello o autor) cobrando.
+        PublicEbookSaleDto? sale = null;
+        if (work.EbookPriceUsd is decimal ebookPrice && !work.IsDemo)
+        {
+            var sellerId = work.ImprintId ?? work.AffiliateId;
+            var charges = await _db.Affiliates.AsNoTracking()
+                .AnyAsync(a => a.Id == sellerId && a.StripeConnectChargesEnabled && a.StripeConnectAccountId != null);
+            if (charges) sale = new PublicEbookSaleDto(ebookPrice, "USD");
+        }
         return new PublicWorkDto(summary, work.Isbn, work.ContentNotice, refs, continueAt,
-            tr.Active ? tr.Language! : "es", tr.Languages, tr.Active ? tr.Credit : null);
+            tr.Active ? tr.Language! : "es", tr.Languages, tr.Active ? tr.Credit : null, sale);
     }
 
     public async Task<PublicWorkChapterDto?> GetPublicChapterAsync(string affiliateSlug, string workSlug, int number, ReaderContext? reader = null, string? language = null)
