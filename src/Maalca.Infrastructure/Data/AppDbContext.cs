@@ -80,6 +80,8 @@ public class AppDbContext : DbContext
     public DbSet<WorkTranslationSettings> WorkTranslationSettings => Set<WorkTranslationSettings>();
     public DbSet<WorkChapterTranslation> WorkChapterTranslations => Set<WorkChapterTranslation>();
     public DbSet<ImprintAuthor> ImprintAuthors => Set<ImprintAuthor>();
+    public DbSet<LiteraryProfile> LiteraryProfiles => Set<LiteraryProfile>();
+    public DbSet<ImprintCollection> ImprintCollections => Set<ImprintCollection>();
     public DbSet<Reader> Readers => Set<Reader>();
     public DbSet<ReaderClubSettings> ReaderClubSettings => Set<ReaderClubSettings>();
     public DbSet<ReaderLetter> ReaderLetters => Set<ReaderLetter>();
@@ -896,6 +898,45 @@ public class AppDbContext : DbContext
                   .HasForeignKey(e => e.ImprintId)
                   .OnDelete(DeleteBehavior.SetNull);
             entity.HasIndex(e => e.ImprintId);
+            entity.HasOne<ImprintCollection>()
+                  .WithMany()
+                  .HasForeignKey(e => e.CollectionId)
+                  .OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => e.CollectionId);
+        });
+
+        modelBuilder.Entity<LiteraryProfile>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.PhotoUrl).HasMaxLength(500);
+            entity.Property(e => e.Bio).HasMaxLength(4000);
+            entity.Property(e => e.BioEn).HasMaxLength(4000);
+            entity.Property(e => e.FragmentText).HasMaxLength(2000);
+            entity.Property(e => e.FragmentTextEn).HasMaxLength(2000);
+            entity.Property(e => e.Manifesto).HasMaxLength(4000);
+            entity.Property(e => e.ManifestoEn).HasMaxLength(4000);
+            entity.Property(e => e.SubmissionsText).HasMaxLength(2000);
+            entity.Property(e => e.SubmissionsTextEn).HasMaxLength(2000);
+            entity.Property(e => e.SubmissionsEmail).HasMaxLength(254);
+            entity.HasOne(e => e.Affiliate).WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Work>().WithMany().HasForeignKey(e => e.FragmentWorkId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => e.AffiliateId).IsUnique();
+        });
+
+        modelBuilder.Entity<ImprintCollection>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(80);
+            entity.Property(e => e.NameEn).HasMaxLength(80);
+            entity.Property(e => e.Slug).IsRequired().HasMaxLength(90);
+            entity.Property(e => e.Genre).HasMaxLength(60);
+            entity.Property(e => e.GenreEn).HasMaxLength(60);
+            entity.Property(e => e.Description).HasMaxLength(600);
+            entity.Property(e => e.DescriptionEn).HasMaxLength(600);
+            entity.Property(e => e.Color).IsRequired().HasMaxLength(7);
+            entity.HasOne(e => e.Imprint).WithMany().HasForeignKey(e => e.ImprintId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.ImprintId, e.Slug }).IsUnique();
+            entity.HasIndex(e => new { e.ImprintId, e.SortOrder });
         });
 
         modelBuilder.Entity<ImprintAuthor>(entity =>

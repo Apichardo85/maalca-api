@@ -107,6 +107,7 @@ public class ImprintService : IImprintService
         foreach (var w in works)
         {
             w.ImprintId = null;
+            w.CollectionId = null; // la colección era del sello
             w.UpdatedAt = now;
         }
         contract.Status = "ended";
@@ -125,7 +126,7 @@ public class ImprintService : IImprintService
             {
                 w.Id, w.AffiliateId, AuthorName = w.Byline ?? w.Affiliate!.Name, AuthorSlug = w.Affiliate!.Slug,
                 w.Title, w.Subtitle, w.Slug, w.Kind, w.Status, w.CoverUrl, w.CoverUrlEn, w.Year, w.Isbn,
-                HasSynopsis = w.Synopsis != null && w.Synopsis != "", w.UpdatedAt, w.CreatedAt,
+                HasSynopsis = w.Synopsis != null && w.Synopsis != "", w.UpdatedAt, w.CreatedAt, w.CollectionId, w.Announce,
             })
             .OrderBy(w => w.AuthorName).ThenByDescending(w => w.Year).ThenBy(w => w.Title)
             .ToListAsync();
@@ -148,7 +149,7 @@ public class ImprintService : IImprintService
                 w.Id, w.AffiliateId, w.AuthorName, w.AuthorSlug, w.Title, w.Subtitle, w.Slug, w.Kind, w.Status,
                 w.CoverUrl, w.CoverUrlEn, w.Year, w.Isbn, w.HasSynopsis, s?.Count ?? 0, s?.Words ?? 0,
                 langs.Where(l => l.WorkId == w.Id).Select(l => l.Language).OrderBy(l => l).ToList(),
-                w.UpdatedAt ?? w.CreatedAt);
+                w.UpdatedAt ?? w.CreatedAt, w.CollectionId, w.Announce);
         }).ToList();
     }
 

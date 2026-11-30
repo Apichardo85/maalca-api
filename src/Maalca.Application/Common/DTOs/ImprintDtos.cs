@@ -71,4 +71,7 @@ public record ImprintWorkDto(
     int WordCount,
     // Idiomas con al menos un capítulo traducido y publicado (además del original).
     IReadOnlyList<string> Translations,
-    DateTime? UpdatedAt);
+    DateTime? UpdatedAt,
+    // Colección del sello en la que está (la asigna el editor).
+    Guid? CollectionId = null,
+    bool Announce = false);

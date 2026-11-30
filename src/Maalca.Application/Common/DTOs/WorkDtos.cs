@@ -40,7 +40,10 @@ public record WorkDto(
     Guid? ImprintId = null,
     string? ImprintName = null,
     // Nombre del autor como sale en el libro (null = el del espacio).
-    string? Byline = null
+    string? Byline = null,
+    // Colección del sello (la asigna el sello) y si se anuncia como "próximamente" estando en borrador.
+    Guid? CollectionId = null,
+    bool Announce = false
 );
 
 /// <summary>Obra + índice de capítulos (sin texto). El texto se pide capítulo por capítulo.</summary>
@@ -77,7 +80,9 @@ public record UpsertWorkRequest(
     string? CoverUrlEn = null,
     // Sello de MaalCa: debe tener contrato activo con el autor (o ser el propio sello). null = ninguno.
     Guid? ImprintId = null,
-    string? Byline = null
+    string? Byline = null,
+    // En borrador: anunciarla como "próximamente" (título y portada, sin texto).
+    bool Announce = false
 );
 
 /// <summary>Number null en el alta = va al final.</summary>
@@ -119,7 +124,13 @@ public record PublicWorkSummaryDto(
     string? ImprintSlug = null,
     // Autor de la obra: en el catálogo de un sello cada obra se lee en la página de su autor.
     string? AuthorName = null,
-    string? AuthorSlug = null
+    string? AuthorSlug = null,
+    // Colección del sello (llave; la página del sello la agrupa con /literary).
+    Guid? CollectionId = null,
+    // Anunciada en borrador: sin capítulos ni lectura.
+    bool Upcoming = false,
+    // Idiomas en que se puede leer ("es" + traducciones publicadas).
+    IReadOnlyList<string>? Languages = null
 );
 
 /// <summary>Una obra publicada para el sitemap de la web: dónde vive y cuándo cambió.</summary>

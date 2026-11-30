@@ -69,6 +69,9 @@ public class WorkService : IWorkService
         var work = new Work { Id = Guid.NewGuid(), AffiliateId = affiliateId, CreatedAt = DateTime.UtcNow };
         Apply(work, r);
         work.ImprintId = await ResolveImprintAsync(affiliateId, r.ImprintId);
+        // La colección es del sello: si la obra cambió de sello (o lo quitó), se suelta.
+        if (work.CollectionId is Guid cid && !await _db.ImprintCollections.AnyAsync(c => c.Id == cid && c.ImprintId == work.ImprintId))
+            work.CollectionId = null;
         work.Slug = await UniqueSlugAsync(affiliateId, r.Slug, work.Title, null);
         _db.Works.Add(work);
         await _db.SaveChangesAsync();
@@ -84,6 +87,9 @@ public class WorkService : IWorkService
             throw new WorkConflictException(work.Revision);
         Apply(work, r);
         work.ImprintId = await ResolveImprintAsync(affiliateId, r.ImprintId);
+        // La colección es del sello: si la obra cambió de sello (o lo quitó), se suelta.
+        if (work.CollectionId is Guid cid && !await _db.ImprintCollections.AnyAsync(c => c.Id == cid && c.ImprintId == work.ImprintId))
+            work.CollectionId = null;
         // El slug solo cambia si el dueño lo pide: cambiarlo rompe los enlaces que ya compartió.
         if (!string.IsNullOrWhiteSpace(r.Slug) && Slugify(r.Slug) != work.Slug)
             work.Slug = await UniqueSlugAsync(affiliateId, r.Slug, work.Title, work.Id);
@@ -247,28 +253,38 @@ public class WorkService : IWorkService
         // solo de autores con la página publicada. Cada obra se sigue leyendo en la página de su autor.
         var isImprint = owner.BusinessType == BusinessType.Publisher;
 
+        // Publicadas, más las que están en borrador anunciadas como "próximamente" (sin texto: ver abajo).
         var works = await _db.Works.AsNoTracking()
             .Include(w => w.Affiliate)
-            .Where(w => w.Status == "published"
+            .Where(w => (w.Status == "published" || w.Announce)
                         && (w.AffiliateId == affiliateId
                             || (isImprint && w.ImprintId == affiliateId && w.Affiliate!.Published)))
             .OrderByDescending(w => w.Featured).ThenBy(w => w.SortOrder).ThenByDescending(w => w.Year).ThenByDescending(w => w.CreatedAt)
             .ToListAsync();
-        var workIds = works.Select(w => w.Id).ToList();
+        var workIds = works.Where(w => w.Status == "published").Select(w => w.Id).ToList();
         var chapters = await _db.WorkChapters.AsNoTracking()
             .Where(c => workIds.Contains(c.WorkId))
             .Select(c => new { c.WorkId, c.IsSample })
+            .ToListAsync();
+        var languages = await _db.WorkChapterTranslations.AsNoTracking()
+            .Where(t => workIds.Contains(t.WorkId) && t.Status == "published")
+            .Select(t => new { t.WorkId, t.Language })
+            .Distinct()
             .ToListAsync();
 
         var now = DateTime.UtcNow;
         var imprints = await ImprintNamesAsync(works);
         return works.Select(w =>
         {
+            // Próximamente: título, portada y sinopsis; nunca capítulos ni enlace de lectura.
+            if (w.Status != "published")
+                return ToPublicSummary(w, 0, 0, now, imprints) with { Upcoming = true, Languages = new[] { "es" } };
             var mine = chapters.Where(c => c.WorkId == w.Id).ToList();
             // La membresía del club es del autor: en el catálogo de un sello, solo cuenta para sus obras propias.
             var member = reader?.IsMember == true && w.AffiliateId == affiliateId;
             var readable = mine.Count(c => CanRead(w, c.IsSample, now, member));
-            return ToPublicSummary(w, mine.Count, readable, now, imprints);
+            var langs = new[] { "es" }.Concat(languages.Where(l => l.WorkId == w.Id).Select(l => l.Language).OrderBy(l => l)).ToList();
+            return ToPublicSummary(w, mine.Count, readable, now, imprints) with { Languages = langs };
         }).ToList();
     }
 
@@ -550,6 +566,7 @@ public class WorkService : IWorkService
         w.Isbn = Clip(r.Isbn, 20);
         w.Imprint = Clip(r.Imprint, 120);
         w.Byline = Clip(r.Byline, 120);
+        w.Announce = r.Announce;
         w.ContentNotice = Clip(r.ContentNotice, 300);
         w.ReadingAccess = Token(r.ReadingAccess, Accesses, "sample", "acceso de lectura");
         w.FreeFrom = ToUtc(r.FreeFrom);
@@ -591,7 +608,7 @@ public class WorkService : IWorkService
             w.Year, w.Isbn, w.Imprint, w.ContentNotice, JsonArrayField.Parse<WorkBuyLinkDto>(w.BuyLinks),
             w.ReadingAccess, w.FreeFrom, w.FreeUntil, w.Featured, w.SortOrder, w.IsDemo,
             s.Count, s.Words, w.CreatedAt, w.UpdatedAt, w.Revision, w.CoverUrlEn,
-            w.ImprintId, imprint?.Name, w.Byline);
+            w.ImprintId, imprint?.Name, w.Byline, w.CollectionId, w.Announce);
     }
 
     private static PublicWorkSummaryDto ToPublicSummary(Work w, int chapterCount, int readableCount, DateTime now, IReadOnlyDictionary<Guid, ImprintRef> imprints)
@@ -606,7 +623,8 @@ public class WorkService : IWorkService
             w.ReadingAccess == "members", w.CoverUrlEn,
             imprint?.Slug,
             w.Byline ?? w.Affiliate?.Name,
-            w.Affiliate?.Slug);
+            w.Affiliate?.Slug,
+            w.CollectionId);
     }
 
     /// <summary>Nombre y dirección del sello de MaalCa (por llave) de cada obra que tenga uno.</summary>

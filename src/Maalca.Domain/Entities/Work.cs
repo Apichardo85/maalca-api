@@ -47,6 +47,13 @@ public class Work : AuditableEntity
     /// (ImprintAuthor) o si la obra es del propio sello. Con él, el nombre del sello sale del Affiliate.
     /// </summary>
     public Guid? ImprintId { get; set; }
+    /// <summary>Colección del sello (llave). Solo una del mismo sello que ImprintId; se suelta si cambia el sello.</summary>
+    public Guid? CollectionId { get; set; }
+    /// <summary>
+    /// En borrador, se anuncia como "próximamente" en el estante del autor y en el catálogo del sello: título y
+    /// portada, sin texto. Al publicarse deja de importar.
+    /// </summary>
+    public bool Announce { get; set; }
     /// <summary>Sello de fuera de MaalCa (texto libre). Se ignora si hay ImprintId.</summary>
     public string? Imprint { get; set; }
     /// <summary>Nombre del autor como sale impreso en el libro ("Ciriaco Pichardo"). null = el nombre del espacio.</summary>

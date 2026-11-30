@@ -21,6 +21,7 @@ public static class WorkEndpoints
         // Sello editorial (contratos autor ↔ sello) y exportación de libros (EPUB).
         services.AddScoped<IImprintService, ImprintService>();
         services.AddScoped<IWorkExportService, WorkExportService>();
+        services.AddScoped<ILiteraryService, LiteraryService>();
         services.AddHttpClient(WorkExportService.HttpClientName, c =>
         {
             c.Timeout = TimeSpan.FromSeconds(20);
@@ -279,6 +280,66 @@ public static class WorkEndpoints
             if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
             return Results.Ok(await svc.GetOptionsAsync(id));
         }).RequireAuthorization();
+
+        // ── Página literaria (autor o sello) y colecciones del sello ───────────────
+        app.MapGet("/api/affiliates/{id:guid}/literary-profile", async (HttpContext ctx, ILiteraryService svc, Guid id) =>
+        {
+            if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+            return Results.Ok(await svc.GetProfileAsync(id));
+        }).RequireAuthorization();
+
+        app.MapPut("/api/affiliates/{id:guid}/literary-profile", async (HttpContext ctx, ILiteraryService svc, Guid id, UpsertLiteraryProfileRequest request) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () => Results.Ok(await svc.UpsertProfileAsync(id, request)));
+        }).RequireAuthorization();
+
+        app.MapGet("/api/affiliates/{id:guid}/imprint/collections", async (HttpContext ctx, ILiteraryService svc, Guid id) =>
+        {
+            if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () => Results.Ok(await svc.GetCollectionsAsync(id)));
+        }).RequireAuthorization();
+
+        app.MapPost("/api/affiliates/{id:guid}/imprint/collections", async (HttpContext ctx, ILiteraryService svc, Guid id, UpsertImprintCollectionRequest request) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () =>
+            {
+                var result = await svc.CreateCollectionAsync(id, request);
+                return Results.Created($"/api/affiliates/{id}/imprint/collections/{result.Id}", result);
+            });
+        }).RequireAuthorization();
+
+        app.MapPut("/api/affiliates/{id:guid}/imprint/collections/{collectionId:guid}", async (HttpContext ctx, ILiteraryService svc, Guid id, Guid collectionId, UpsertImprintCollectionRequest request) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () =>
+            {
+                var result = await svc.UpdateCollectionAsync(id, collectionId, request);
+                return result is null ? NotFound() : Results.Ok(result);
+            });
+        }).RequireAuthorization();
+
+        app.MapDelete("/api/affiliates/{id:guid}/imprint/collections/{collectionId:guid}", async (HttpContext ctx, ILiteraryService svc, Guid id, Guid collectionId) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () => await svc.DeleteCollectionAsync(id, collectionId) ? Results.NoContent() : NotFound());
+        }).RequireAuthorization();
+
+        app.MapPut("/api/affiliates/{id:guid}/imprint/works/{workId:guid}/collection", async (HttpContext ctx, ILiteraryService svc, Guid id, Guid workId, SetWorkCollectionRequest request) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () => await svc.SetWorkCollectionAsync(id, workId, request.CollectionId) ? Results.NoContent() : NotFound());
+        }).RequireAuthorization();
+
+        // Público: foto, texto, fragmento; en un sello, manifiesto, colecciones y autores.
+        app.MapGet("/api/public/affiliates/{slug}/literary", async (HttpContext ctx, ILiteraryService svc, string slug) =>
+        {
+            var result = await svc.GetPublicAsync(slug);
+            if (result is null) return NotFound();
+            ctx.Response.Headers.CacheControl = "public, max-age=60";
+            return Results.Ok(result);
+        }).AllowAnonymous();
 
         // Sitemap de la web: obras publicadas de autores publicados. Público y cacheable (solo slugs y fechas).
         app.MapGet("/api/public/sitemap/works", async (IWorkService svc, HttpResponse response) =>
