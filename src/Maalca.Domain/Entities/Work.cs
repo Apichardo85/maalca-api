@@ -42,6 +42,8 @@ public class Work : AuditableEntity
 
     public int? Year { get; set; }
     public string? Isbn { get; set; }
+    /// <summary>ISBN de la edición impresa (tapa blanda). Cada formato lleva el suyo; Isbn es el del ebook.</summary>
+    public string? PrintIsbn { get; set; }
     /// <summary>
     /// Sello de MaalCa que la publica (Affiliate tipo Publisher), enlazado por llave. Solo si hay contrato activo
     /// (ImprintAuthor) o si la obra es del propio sello. Con él, el nombre del sello sale del Affiliate.

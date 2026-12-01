@@ -573,6 +573,7 @@ public class WorkService : IWorkService
         w.CoverUrlEn = HttpUrl(Clip(r.CoverUrlEn, 500));
         w.Year = r.Year;
         w.Isbn = Clip(r.Isbn, 20);
+        w.PrintIsbn = Clip(r.PrintIsbn, 20);
         w.Imprint = Clip(r.Imprint, 120);
         w.Byline = Clip(r.Byline, 120);
         w.Announce = r.Announce;
@@ -617,7 +618,7 @@ public class WorkService : IWorkService
             w.Year, w.Isbn, w.Imprint, w.ContentNotice, JsonArrayField.Parse<WorkBuyLinkDto>(w.BuyLinks),
             w.ReadingAccess, w.FreeFrom, w.FreeUntil, w.Featured, w.SortOrder, w.IsDemo,
             s.Count, s.Words, w.CreatedAt, w.UpdatedAt, w.Revision, w.CoverUrlEn,
-            w.ImprintId, imprint?.Name, w.Byline, w.CollectionId, w.Announce);
+            w.ImprintId, imprint?.Name, w.Byline, w.CollectionId, w.Announce, w.PrintIsbn);
     }
 
     private static PublicWorkSummaryDto ToPublicSummary(Work w, int chapterCount, int readableCount, DateTime now, IReadOnlyDictionary<Guid, ImprintRef> imprints)

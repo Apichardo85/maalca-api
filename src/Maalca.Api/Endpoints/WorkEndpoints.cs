@@ -25,6 +25,7 @@ public static class WorkEndpoints
         // Venta directa de obras (EPUB): checkout en la cuenta Connect de quien vende y descarga firmada.
         services.AddSingleton<Maalca.Application.Creator.SignedIdTokens>();
         services.AddScoped<IWorkSalesService, Maalca.Application.Creator.WorkSalesService>();
+        services.AddScoped<IRoyaltyService, Maalca.Application.Creator.RoyaltyService>();
         services.AddHttpClient(WorkExportService.HttpClientName, c =>
         {
             c.Timeout = TimeSpan.FromSeconds(20);
@@ -348,6 +349,61 @@ public static class WorkEndpoints
             return await ImprintGuard(async () => await svc.RevokeInvitationAsync(id, invitationId) ? Results.NoContent() : NotFound());
         }).RequireAuthorization();
 
+        // ── Ventas por canal y regalías (lado del sello) ────────────────────────────
+        app.MapGet("/api/affiliates/{id:guid}/imprint/royalties/works", async (HttpContext ctx, IRoyaltyService svc, Guid id) =>
+        {
+            if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () => Results.Ok(await svc.GetWorkOptionsAsync(id)));
+        }).RequireAuthorization();
+
+        app.MapGet("/api/affiliates/{id:guid}/imprint/royalties/sales", async (HttpContext ctx, IRoyaltyService svc, Guid id, string? from, string? to) =>
+        {
+            if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () => Results.Ok(await svc.GetSalesAsync(id, from, to)));
+        }).RequireAuthorization();
+
+        app.MapPost("/api/affiliates/{id:guid}/imprint/royalties/sales", async (HttpContext ctx, IRoyaltyService svc, Guid id, UpsertWorkSaleRequest request) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () => Results.Ok(await svc.AddSaleAsync(id, request)));
+        }).RequireAuthorization();
+
+        app.MapDelete("/api/affiliates/{id:guid}/imprint/royalties/sales/{saleId:guid}", async (HttpContext ctx, IRoyaltyService svc, Guid id, Guid saleId) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await svc.DeleteSaleAsync(id, saleId) ? Results.NoContent() : NotFound();
+        }).RequireAuthorization();
+
+        app.MapPost("/api/affiliates/{id:guid}/imprint/royalties/import", async (HttpContext ctx, IRoyaltyService svc, Guid id, ImportWorkSalesRequest request) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () => Results.Ok(await svc.ImportSalesAsync(id, request)));
+        }).RequireAuthorization();
+
+        app.MapDelete("/api/affiliates/{id:guid}/imprint/royalties/import/{batchId:guid}", async (HttpContext ctx, IRoyaltyService svc, Guid id, Guid batchId) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return Results.Ok(new { deleted = await svc.DeleteImportAsync(id, batchId) });
+        }).RequireAuthorization();
+
+        app.MapGet("/api/affiliates/{id:guid}/imprint/royalties/statements", async (HttpContext ctx, IRoyaltyService svc, Guid id, string? from, string? to) =>
+        {
+            if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () => Results.Ok(await svc.GetStatementsAsync(id, from, to)));
+        }).RequireAuthorization();
+
+        app.MapPost("/api/affiliates/{id:guid}/imprint/royalties/payments", async (HttpContext ctx, IRoyaltyService svc, Guid id, CreateRoyaltyPaymentRequest request) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () => Results.Ok(await svc.AddPaymentAsync(id, request)));
+        }).RequireAuthorization();
+
+        app.MapDelete("/api/affiliates/{id:guid}/imprint/royalties/payments/{paymentId:guid}", async (HttpContext ctx, IRoyaltyService svc, Guid id, Guid paymentId) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await svc.DeletePaymentAsync(id, paymentId) ? Results.NoContent() : NotFound();
+        }).RequireAuthorization();
+
         // Público: lo que ve quien abre el enlace del correo.
         app.MapGet("/api/public/imprint-invitations/{token}", async (HttpContext ctx, IImprintService svc, string token) =>
         {
@@ -367,6 +423,13 @@ public static class WorkEndpoints
         {
             if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
             return Results.Ok(await svc.GetMyContractsAsync(id));
+        }).RequireAuthorization();
+
+        // El autor ve sus estados de cuenta con cada sello (solo lectura).
+        app.MapGet("/api/affiliates/{id:guid}/imprint-contracts/royalties", async (HttpContext ctx, IRoyaltyService svc, Guid id, string? from, string? to) =>
+        {
+            if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+            return Results.Ok(await svc.GetAuthorStatementsAsync(id, from, to));
         }).RequireAuthorization();
 
         // El espacio de autor activo reclama una invitación por correo (enlace firmado): nace el contrato "invited".

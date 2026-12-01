@@ -43,7 +43,8 @@ public record WorkDto(
     string? Byline = null,
     // Colección del sello (la asigna el sello) y si se anuncia como "próximamente" estando en borrador.
     Guid? CollectionId = null,
-    bool Announce = false
+    bool Announce = false,
+    string? PrintIsbn = null
 );
 
 /// <summary>Obra + índice de capítulos (sin texto). El texto se pide capítulo por capítulo.</summary>
@@ -82,7 +83,9 @@ public record UpsertWorkRequest(
     Guid? ImprintId = null,
     string? Byline = null,
     // En borrador: anunciarla como "próximamente" (título y portada, sin texto).
-    bool Announce = false
+    bool Announce = false,
+    // ISBN de la edición impresa (el de arriba es el del ebook).
+    string? PrintIsbn = null
 );
 
 /// <summary>Number null en el alta = va al final.</summary>

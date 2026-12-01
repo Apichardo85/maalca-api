@@ -77,6 +77,8 @@ public class AppDbContext : DbContext
     public DbSet<VehicleListing> VehicleListings => Set<VehicleListing>();
     public DbSet<Work> Works => Set<Work>();
     public DbSet<WorkPurchase> WorkPurchases => Set<WorkPurchase>();
+    public DbSet<WorkSale> WorkSales => Set<WorkSale>();
+    public DbSet<RoyaltyPayment> RoyaltyPayments => Set<RoyaltyPayment>();
     public DbSet<WorkChapter> WorkChapters => Set<WorkChapter>();
     public DbSet<WorkTranslationSettings> WorkTranslationSettings => Set<WorkTranslationSettings>();
     public DbSet<WorkChapterTranslation> WorkChapterTranslations => Set<WorkChapterTranslation>();
@@ -871,6 +873,37 @@ public class AppDbContext : DbContext
         });
 
         // Work / WorkChapter -- obras de un negocio Creator (autor) y sus capítulos. Ver Work.cs.
+        modelBuilder.Entity<WorkSale>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Channel).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Format).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Period).IsRequired().HasMaxLength(7);
+            entity.Property(e => e.Currency).IsRequired().HasMaxLength(3);
+            entity.Property(e => e.Source).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Note).HasMaxLength(500);
+            entity.Property(e => e.GrossAmount).HasPrecision(12, 2);
+            entity.Property(e => e.NetAmount).HasPrecision(12, 2);
+            entity.HasOne(e => e.Work).WithMany().HasForeignKey(e => e.WorkId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.ImprintId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.ImprintId, e.Period });
+            entity.HasIndex(e => new { e.ImprintId, e.AuthorAffiliateId });
+            entity.HasIndex(e => e.ImportBatchId);
+        });
+
+        modelBuilder.Entity<RoyaltyPayment>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Currency).IsRequired().HasMaxLength(3);
+            entity.Property(e => e.Amount).HasPrecision(12, 2);
+            entity.Property(e => e.Method).HasMaxLength(60);
+            entity.Property(e => e.Reference).HasMaxLength(120);
+            entity.Property(e => e.Note).HasMaxLength(500);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.ImprintId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AuthorAffiliateId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => new { e.ImprintId, e.AuthorAffiliateId });
+        });
+
         modelBuilder.Entity<WorkPurchase>(entity =>
         {
             entity.HasKey(e => e.Id);
@@ -904,6 +937,7 @@ public class AppDbContext : DbContext
             entity.Property(e => e.CoverUrlEn).HasMaxLength(500);
             entity.Property(e => e.Isbn).HasMaxLength(20);
             entity.Property(e => e.EbookPriceUsd).HasPrecision(10, 2);
+            entity.Property(e => e.PrintIsbn).HasMaxLength(20);
             entity.Property(e => e.Imprint).HasMaxLength(120);
             entity.Property(e => e.Byline).HasMaxLength(120);
             entity.Property(e => e.ContentNotice).HasMaxLength(300);
