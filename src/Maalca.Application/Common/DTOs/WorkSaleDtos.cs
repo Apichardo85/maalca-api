@@ -35,7 +35,14 @@ public record WorkPurchaseDto(
     DateTime CreatedAt,
     DateTime? PaidAt,
     int DownloadCount,
-    DateTime? LastDownloadAt);
+    DateTime? LastDownloadAt,
+    string Format = "ebook",
+    int Quantity = 1,
+    string? ShipCity = null,
+    string? ShipCountry = null,
+    string? LuluStatus = null,
+    string? TrackingUrl = null,
+    string? FulfillmentError = null);
 
 /// <summary>Lo que la página pública necesita para mostrar "Comprar EPUB".</summary>
 public record PublicEbookSaleDto(decimal PriceUsd, string Currency);
@@ -58,4 +65,11 @@ public record WorkPurchaseAccessDto(
     string? CoverUrl,
     string? BuyerName,
     IReadOnlyList<string> Languages,
-    int DownloadsLeft);
+    int DownloadsLeft,
+    string Format = "ebook",
+    int Quantity = 1,
+    string? ShipCity = null,
+    string? ShipCountry = null,
+    string? LuluStatus = null,
+    string? TrackingUrl = null,
+    string? Carrier = null);

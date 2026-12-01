@@ -24,6 +24,15 @@ public interface IReaderMailer
 
     /// <summary>Invitación de un sello a publicar con él (a alguien que quizá no tiene espacio todavía).</summary>
     Task<bool> SendImprintInviteAsync(Affiliate imprint, string email, string? name, string url);
+
+    /// <summary>Pedido impreso: stage "received" (se manda a imprimir) o "shipped" (con el rastreo).</summary>
+    Task<bool> SendPrintOrderAsync(Affiliate seller, string email, string? name, string language, string title, string stage, string url, string? trackingUrl);
+
+    /// <summary>
+    /// Enlaces firmados (de descarga, temporales) de archivos del almacenamiento privado de impresión, para que
+    /// Lulu los baje. Los firma la web (tiene la llave de Supabase). Ruta → URL; vacío si no se pudo.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, string>> SignPrintFilesAsync(IReadOnlyCollection<string> paths, int expiresInSeconds);
 }
 
 public record ReaderLetterRecipient(Guid ReaderId, string Email, string? Name, string Language, string UnsubscribeUrl);
@@ -96,6 +105,29 @@ public sealed class ReaderMailer : IReaderMailer
         var payload = new { email, name, url, author = Brand(imprint) };
         var res = await PostAsync("imprint-invite", payload);
         return res is not null;
+    }
+
+    public async Task<bool> SendPrintOrderAsync(Affiliate seller, string email, string? name, string language, string title, string stage, string url, string? trackingUrl)
+    {
+        var payload = new { email, name, language, title, stage, url, trackingUrl, author = Brand(seller) };
+        var res = await PostAsync("print-order", payload);
+        return res is not null;
+    }
+
+    public async Task<IReadOnlyDictionary<string, string>> SignPrintFilesAsync(IReadOnlyCollection<string> paths, int expiresInSeconds)
+    {
+        var res = await PostAsync("print-files-sign", new { paths, expiresIn = expiresInSeconds });
+        var result = new Dictionary<string, string>();
+        if (res is null) return result;
+        try
+        {
+            using var doc = JsonDocument.Parse(res);
+            if (doc.RootElement.TryGetProperty("urls", out var urls) && urls.ValueKind == JsonValueKind.Object)
+                foreach (var p in urls.EnumerateObject())
+                    if (p.Value.ValueKind == JsonValueKind.String) result[p.Name] = p.Value.GetString()!;
+        }
+        catch (JsonException) { }
+        return result;
     }
 
     private static object Brand(Affiliate a) => new

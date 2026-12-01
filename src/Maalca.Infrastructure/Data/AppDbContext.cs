@@ -77,6 +77,7 @@ public class AppDbContext : DbContext
     public DbSet<VehicleListing> VehicleListings => Set<VehicleListing>();
     public DbSet<Work> Works => Set<Work>();
     public DbSet<WorkPurchase> WorkPurchases => Set<WorkPurchase>();
+    public DbSet<WorkPrintEdition> WorkPrintEditions => Set<WorkPrintEdition>();
     public DbSet<WorkSale> WorkSales => Set<WorkSale>();
     public DbSet<RoyaltyPayment> RoyaltyPayments => Set<RoyaltyPayment>();
     public DbSet<WorkChapter> WorkChapters => Set<WorkChapter>();
@@ -904,6 +905,21 @@ public class AppDbContext : DbContext
             entity.HasIndex(e => new { e.ImprintId, e.AuthorAffiliateId });
         });
 
+        modelBuilder.Entity<WorkPrintEdition>(entity =>
+        {
+            entity.HasKey(e => e.WorkId);
+            entity.Property(e => e.InteriorPath).HasMaxLength(300);
+            entity.Property(e => e.CoverPath).HasMaxLength(300);
+            entity.Property(e => e.Trim).IsRequired().HasMaxLength(9);
+            entity.Property(e => e.Paper).IsRequired().HasMaxLength(10);
+            entity.Property(e => e.Finish).IsRequired().HasMaxLength(10);
+            entity.Property(e => e.PriceUsd).HasPrecision(10, 2);
+            entity.Property(e => e.InteriorStatus).HasMaxLength(20);
+            entity.Property(e => e.CoverStatus).HasMaxLength(20);
+            entity.Property(e => e.Errors).HasMaxLength(4000);
+            entity.HasOne(e => e.Work).WithOne().HasForeignKey<WorkPrintEdition>(e => e.WorkId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<WorkPurchase>(entity =>
         {
             entity.HasKey(e => e.Id);
@@ -916,6 +932,23 @@ public class AppDbContext : DbContext
             entity.Property(e => e.Language).HasMaxLength(5);
             entity.Property(e => e.StripeCheckoutSessionId).HasMaxLength(255);
             entity.Property(e => e.StripePaymentIntentId).HasMaxLength(255);
+            entity.Property(e => e.ShipName).HasMaxLength(200);
+            entity.Property(e => e.ShipStreet1).HasMaxLength(200);
+            entity.Property(e => e.ShipStreet2).HasMaxLength(200);
+            entity.Property(e => e.ShipCity).HasMaxLength(120);
+            entity.Property(e => e.ShipState).HasMaxLength(60);
+            entity.Property(e => e.ShipPostcode).HasMaxLength(30);
+            entity.Property(e => e.ShipCountry).HasMaxLength(2);
+            entity.Property(e => e.ShipPhone).HasMaxLength(40);
+            entity.Property(e => e.ShippingLevel).HasMaxLength(20);
+            entity.Property(e => e.ShippingUsd).HasPrecision(10, 2);
+            entity.Property(e => e.PrintCostUsd).HasPrecision(10, 2);
+            entity.Property(e => e.LuluPrintJobId).HasMaxLength(40);
+            entity.Property(e => e.LuluStatus).HasMaxLength(30);
+            entity.Property(e => e.TrackingUrl).HasMaxLength(500);
+            entity.Property(e => e.Carrier).HasMaxLength(80);
+            entity.Property(e => e.FulfillmentError).HasMaxLength(1000);
+            entity.HasIndex(e => e.LuluPrintJobId);
             entity.HasOne(e => e.Work).WithMany().HasForeignKey(e => e.WorkId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne(e => e.Seller).WithMany().HasForeignKey(e => e.SellerAffiliateId).OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(e => e.StripeCheckoutSessionId).IsUnique().HasFilter("\"StripeCheckoutSessionId\" IS NOT NULL");

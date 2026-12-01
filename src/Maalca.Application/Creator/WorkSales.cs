@@ -22,10 +22,12 @@ public class WorkSalesService : IWorkSalesService
     private readonly IWorkExportService _export;
     private readonly IReaderMailer _mailer;
     private readonly SignedIdTokens _tokens;
+    private readonly IPrintSalesService _print;
     private readonly ILogger<WorkSalesService> _logger;
 
-    public WorkSalesService(AppDbContext db, IWorkExportService export, IReaderMailer mailer, SignedIdTokens tokens, ILogger<WorkSalesService> logger)
+    public WorkSalesService(AppDbContext db, IWorkExportService export, IReaderMailer mailer, SignedIdTokens tokens, IPrintSalesService print, ILogger<WorkSalesService> logger)
     {
+        _print = print;
         _db = db;
         _export = export;
         _mailer = mailer;
@@ -115,7 +117,8 @@ public class WorkSalesService : IWorkSalesService
             .OrderByDescending(p => p.CreatedAt)
             .Take(200)
             .Select(p => new WorkPurchaseDto(p.Id, p.WorkId, p.Work.Title, p.Status, p.Amount, p.Currency, p.BuyerName, p.BuyerEmail,
-                p.Language, p.CreatedAt, p.PaidAt, p.DownloadCount, p.LastDownloadAt))
+                p.Language, p.CreatedAt, p.PaidAt, p.DownloadCount, p.LastDownloadAt,
+                p.Format, p.Quantity, p.ShipCity, p.ShipCountry, p.LuluStatus, p.TrackingUrl, p.FulfillmentError))
             .ToListAsync();
     }
 
@@ -123,7 +126,7 @@ public class WorkSalesService : IWorkSalesService
     {
         var purchase = await _db.WorkPurchases.Include(p => p.Work)
             .FirstOrDefaultAsync(p => p.Id == purchaseId && p.SellerAffiliateId == affiliateId);
-        if (purchase is null || purchase.Status != "paid") return false;
+        if (purchase is null || purchase.Status != "paid" || purchase.Format != "ebook") return false;
         // El vendedor reenvía cuando el comprador cambió de equipo o lo perdió: se le devuelven las descargas.
         purchase.DownloadCount = 0;
         purchase.UpdatedAt = DateTime.UtcNow;
@@ -235,6 +238,7 @@ public class WorkSalesService : IWorkSalesService
         purchase.RefundedAt = DateTime.UtcNow;
         purchase.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+        if (purchase.Format == "print") await _print.CancelAsync(purchase.Id);
     }
 
     /// <summary>
@@ -278,7 +282,7 @@ public class WorkSalesService : IWorkSalesService
         var id = _tokens.Read(SignedIdTokens.EbookDownload, token);
         if (id is null) return null;
         var purchase = await _db.WorkPurchases.FirstOrDefaultAsync(p => p.Id == id, ct);
-        if (purchase is null || purchase.Status != "paid") return null;
+        if (purchase is null || purchase.Status != "paid" || purchase.Format != "ebook") return null;
         if (purchase.DownloadCount >= MaxDownloads)
             throw new InvalidOperationException("Llegaste al tope de descargas de esta compra. Escríbele a quien te lo vendió y te lo reenvía.");
 
@@ -313,7 +317,8 @@ public class WorkSalesService : IWorkSalesService
         {
             return;
         }
-        await SendLinkAsync(purchase);
+        if (purchase.Format == "print") await _print.FulfillAsync(purchase.Id);
+        else await SendLinkAsync(purchase);
     }
 
     private async Task<bool> SendLinkAsync(WorkPurchase purchase)
@@ -330,11 +335,16 @@ public class WorkSalesService : IWorkSalesService
 
     private async Task<WorkPurchaseAccessDto> AccessAsync(WorkPurchase purchase)
     {
+        if (purchase.Format == "print" && purchase.Status == "paid")
+        {
+            await _print.RefreshAsync(purchase.Id);
+            await _db.Entry(purchase).ReloadAsync();
+        }
         var work = purchase.Work;
         var author = await _db.Affiliates.AsNoTracking().Where(a => a.Id == work.AffiliateId).Select(a => new { a.Name, a.Slug }).FirstAsync();
         var paid = purchase.Status == "paid";
         var languages = new List<string>();
-        if (paid)
+        if (paid && purchase.Format == "ebook")
         {
             var pre = await _export.PreflightAsync(work.AffiliateId, work.Id, "es");
             foreach (var l in pre?.Languages ?? Array.Empty<string>())
@@ -346,7 +356,7 @@ public class WorkSalesService : IWorkSalesService
         var title = purchase.Language == "en" && !string.IsNullOrWhiteSpace(work.TitleEn) ? work.TitleEn! : work.Title;
         return new WorkPurchaseAccessDto(
             purchase.Status,
-            paid ? _tokens.Issue(SignedIdTokens.EbookDownload, purchase.Id) : null,
+            paid && purchase.Format == "ebook" ? _tokens.Issue(SignedIdTokens.EbookDownload, purchase.Id) : null,
             title,
             work.Byline ?? author.Name,
             author.Slug,
@@ -354,6 +364,8 @@ public class WorkSalesService : IWorkSalesService
             purchase.Language == "en" && !string.IsNullOrWhiteSpace(work.CoverUrlEn) ? work.CoverUrlEn : work.CoverUrl,
             purchase.BuyerName,
             languages,
-            Math.Max(0, MaxDownloads - purchase.DownloadCount));
+            Math.Max(0, MaxDownloads - purchase.DownloadCount),
+            purchase.Format, purchase.Quantity, purchase.ShipCity, purchase.ShipCountry,
+            purchase.LuluStatus, purchase.TrackingUrl, purchase.Carrier);
     }
 }

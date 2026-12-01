@@ -61,7 +61,7 @@ public class RoyaltyService : IRoyaltyService
         var rows = manual.Select(m => new WorkSaleDto(m.Id, m.WorkId, m.Title, m.AuthorAffiliateId, Name(names, m.AuthorAffiliateId),
                 m.Channel, m.Format, m.Period, m.Quantity, m.GrossAmount, m.NetAmount, m.Currency, m.Source, m.Note))
             .Concat(direct.Select(d => new WorkSaleDto(Guid.Empty, d.WorkId, d.Title, d.AuthorId, Name(names, d.AuthorId),
-                "direct", "ebook", d.Period, d.Quantity, d.Net, d.Net, d.Currency, "direct", null)))
+                "direct", d.Format, d.Period, d.Quantity, d.Net, d.Net, d.Currency, "direct", null)))
             .OrderByDescending(r => r.Period).ThenBy(r => r.WorkTitle).ThenBy(r => r.Channel)
             .ToList();
         return rows;
@@ -213,7 +213,7 @@ public class RoyaltyService : IRoyaltyService
             .ToListAsync();
         var direct = (await DirectLinesAsync(imprintId, null, null))
             .Where(d => d.AuthorId != imprintId && (onlyAuthor == null || d.AuthorId == onlyAuthor))
-            .Select(d => new Line(d.WorkId, d.Title, d.AuthorId, "direct", "ebook", d.Period, d.Quantity, d.Net, d.Currency));
+            .Select(d => new Line(d.WorkId, d.Title, d.AuthorId, "direct", d.Format, d.Period, d.Quantity, d.Net, d.Currency));
         var lines = manual.Concat(direct).ToList();
 
         var payments = await _db.RoyaltyPayments.AsNoTracking()
@@ -278,20 +278,27 @@ public class RoyaltyService : IRoyaltyService
 
     private sealed record Line(Guid WorkId, string Title, Guid AuthorId, string Channel, string Format, string Period, int Quantity, decimal Net, string Currency);
 
-    private sealed record DirectLine(Guid WorkId, string Title, Guid AuthorId, string Period, int Quantity, decimal Net, string Currency);
+    private sealed record DirectLine(Guid WorkId, string Title, Guid AuthorId, string Format, string Period, int Quantity, decimal Net, string Currency);
 
     /// <summary>Ventas directas pagadas (no reembolsadas) del sello, agrupadas por obra y mes de pago.</summary>
     private async Task<List<DirectLine>> DirectLinesAsync(Guid imprintId, string? from, string? to)
     {
         var rows = await _db.WorkPurchases.AsNoTracking()
             .Where(p => p.SellerAffiliateId == imprintId && p.Status == "paid" && p.PaidAt != null)
-            .Select(p => new { p.WorkId, p.Work.Title, p.AuthorAffiliateId, p.PaidAt, p.Amount, p.Currency })
+            .Select(p => new { p.WorkId, p.Work.Title, p.AuthorAffiliateId, p.PaidAt, p.Amount, p.Currency, p.Format, p.Quantity, p.PrintCostUsd })
             .ToListAsync();
+        // Impreso: lo que le queda al sello es lo cobrado menos lo que costó Lulu (impresión + envío + impuestos).
         return rows
-            .Select(r => new { r.WorkId, r.Title, r.AuthorAffiliateId, Period = r.PaidAt!.Value.ToString("yyyy-MM"), r.Amount, r.Currency })
+            .Select(r => new
+            {
+                r.WorkId, r.Title, r.AuthorAffiliateId, Period = r.PaidAt!.Value.ToString("yyyy-MM"), r.Currency,
+                Format = r.Format == "print" ? "print" : "ebook",
+                Units = r.Format == "print" ? r.Quantity : 1,
+                Net = r.Amount - (r.Format == "print" ? r.PrintCostUsd ?? 0m : 0m),
+            })
             .Where(r => (from == null || string.Compare(r.Period, from) >= 0) && (to == null || string.Compare(r.Period, to) <= 0))
-            .GroupBy(r => (r.WorkId, r.Title, r.AuthorAffiliateId, r.Period, r.Currency))
-            .Select(g => new DirectLine(g.Key.WorkId, g.Key.Title, g.Key.AuthorAffiliateId, g.Key.Period, g.Count(), g.Sum(x => x.Amount), g.Key.Currency))
+            .GroupBy(r => (r.WorkId, r.Title, r.AuthorAffiliateId, r.Format, r.Period, r.Currency))
+            .Select(g => new DirectLine(g.Key.WorkId, g.Key.Title, g.Key.AuthorAffiliateId, g.Key.Format, g.Key.Period, g.Sum(x => x.Units), g.Sum(x => x.Net), g.Key.Currency))
             .ToList();
     }
 

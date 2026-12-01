@@ -43,4 +43,30 @@ public class WorkPurchase : BaseEntity
 
     public int DownloadCount { get; set; }
     public DateTime? LastDownloadAt { get; set; }
+
+    // ── Venta impresa (Format = "print"): Lulu imprime y envía ──────────────────
+    public int Quantity { get; set; } = 1;
+    public string? ShipName { get; set; }
+    public string? ShipStreet1 { get; set; }
+    public string? ShipStreet2 { get; set; }
+    public string? ShipCity { get; set; }
+    public string? ShipState { get; set; }
+    public string? ShipPostcode { get; set; }
+    /// <summary>ISO 3166-1 alfa-2.</summary>
+    public string? ShipCountry { get; set; }
+    public string? ShipPhone { get; set; }
+    /// <summary>MAIL | PRIORITY_MAIL | GROUND_HD | GROUND_BUS | GROUND | EXPEDITED | EXPRESS.</summary>
+    public string? ShippingLevel { get; set; }
+    /// <summary>Envío cobrado al lector (lo que cotizó Lulu, con impuesto).</summary>
+    public decimal? ShippingUsd { get; set; }
+    /// <summary>Costo total de Lulu (impresión + envío + impuestos): MaalCa lo paga a Lulu y lo cobra como comisión del cargo.</summary>
+    public decimal? PrintCostUsd { get; set; }
+    public string? LuluPrintJobId { get; set; }
+    /// <summary>Estado del trabajo en Lulu: CREATED, UNPAID, PRODUCTION_READY, IN_PRODUCTION, SHIPPED, REJECTED, CANCELED, ERROR.</summary>
+    public string? LuluStatus { get; set; }
+    public string? TrackingUrl { get; set; }
+    public string? Carrier { get; set; }
+    /// <summary>Por qué no se pudo mandar a imprimir (para reintentar desde el panel).</summary>
+    public string? FulfillmentError { get; set; }
+    public DateTime? ShippedAt { get; set; }
 }

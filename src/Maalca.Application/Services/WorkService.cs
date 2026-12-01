@@ -331,7 +331,7 @@ public class WorkService : IWorkService
             if (charges) sale = new PublicEbookSaleDto(ebookPrice, "USD");
         }
         return new PublicWorkDto(summary, work.Isbn, work.ContentNotice, refs, continueAt,
-            tr.Active ? tr.Language! : "es", tr.Languages, tr.Active ? tr.Credit : null, sale);
+            tr.Active ? tr.Language! : "es", tr.Languages, tr.Active ? tr.Credit : null, sale, await PrintSaleAsync(work));
     }
 
     public async Task<PublicWorkChapterDto?> GetPublicChapterAsync(string affiliateSlug, string workSlug, int number, ReaderContext? reader = null, string? language = null)
@@ -590,6 +590,17 @@ public class WorkService : IWorkService
             .Take(MaxBuyLinks)
             .ToList();
         w.BuyLinks = links.Count == 0 ? null : JsonArrayField.Serialize(links);
+    }
+
+    /// <summary>Venta impresa directa: edición lista en Lulu, encendida y la cuenta de quien vende cobrando.</summary>
+    private async Task<PublicPrintSaleDto?> PrintSaleAsync(Work work)
+    {
+        if (work.IsDemo || !Maalca.Application.Creator.LuluClient.Configured) return null;
+        var e = await _db.WorkPrintEditions.AsNoTracking().FirstOrDefaultAsync(x => x.WorkId == work.Id);
+        if (e is null || !e.Enabled || e.PriceUsd is null || !(e.PageCount > 0) || e.InteriorStatus != "VALIDATED" || e.CoverStatus != "NORMALIZED") return null;
+        var sellerId = work.ImprintId ?? work.AffiliateId;
+        var charges = await _db.Affiliates.AsNoTracking().AnyAsync(a => a.Id == sellerId && a.StripeConnectChargesEnabled && a.StripeConnectAccountId != null);
+        return charges ? new PublicPrintSaleDto(e.PriceUsd.Value, "USD") : null;
     }
 
     private static void ApplyChapter(WorkChapter c, UpsertWorkChapterRequest r)

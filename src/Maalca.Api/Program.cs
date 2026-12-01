@@ -149,6 +149,7 @@ Maalca.Api.Endpoints.SupportEndpoints.AddSupportServices(builder.Services);
 Maalca.Api.Endpoints.ChangeHistoryEndpoints.AddChangeHistoryServices(builder.Services);
 Maalca.Api.Endpoints.AffiliateAddOnEndpoints.AddAffiliateAddOnServices(builder.Services);
 Maalca.Api.Endpoints.PlatformSettingsEndpoints.AddPlatformSettingsServices(builder.Services);
+Maalca.Api.Endpoints.PrintSaleEndpoints.AddPrintSaleServices(builder.Services);
 
 builder.Services.AddHttpClient();
 builder.Services.AddMemoryCache();
@@ -6109,6 +6110,7 @@ Maalca.Api.Endpoints.SupportEndpoints.MapSupportEndpoints(app);
 Maalca.Api.Endpoints.ChangeHistoryEndpoints.MapChangeHistoryEndpoints(app);
 Maalca.Api.Endpoints.AffiliateAddOnEndpoints.MapAffiliateAddOnEndpoints(app);
 Maalca.Api.Endpoints.PlatformSettingsEndpoints.MapPlatformSettingsEndpoints(app);
+Maalca.Api.Endpoints.PrintSaleEndpoints.MapPrintSaleEndpoints(app);
 
 app.MapGet("/health", () =>
 {

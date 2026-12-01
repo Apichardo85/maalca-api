@@ -158,7 +158,9 @@ public record PublicWorkDto(
     // Crédito de la traducción en ese idioma (null = la web pone el texto por defecto).
     string? TranslationCredit = null,
     // Venta directa del EPUB (null = no se vende aquí).
-    PublicEbookSaleDto? EbookSale = null
+    PublicEbookSaleDto? EbookSale = null,
+    // Venta impresa directa (Lulu imprime y envía; null = no se vende aquí).
+    PublicPrintSaleDto? PrintSale = null
 );
 
 /// <summary>Un capítulo legible. Solo existe si el servidor decidió que se puede leer ahora.</summary>
