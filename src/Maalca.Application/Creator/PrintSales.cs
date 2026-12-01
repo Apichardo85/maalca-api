@@ -292,7 +292,7 @@ public class PrintSalesService : IPrintSalesService
         return charges ? new PublicPrintSaleDto(e.PriceUsd!.Value, "USD") : null;
     }
 
-    private static object LuluAddress(ShippingAddressDto a, string? fallbackName) => new
+    private static object LuluAddress(PrintShippingAddressDto a, string? fallbackName) => new
     {
         name = string.IsNullOrWhiteSpace(a.Name) ? fallbackName ?? "Reader" : a.Name.Trim(),
         street1 = a.Street1.Trim(),
@@ -304,7 +304,7 @@ public class PrintSalesService : IPrintSalesService
         phone_number = string.IsNullOrWhiteSpace(a.Phone) ? "0000000000" : a.Phone.Trim(),
     };
 
-    private static void ValidateAddress(ShippingAddressDto? a)
+    private static void ValidateAddress(PrintShippingAddressDto? a)
     {
         if (a is null || string.IsNullOrWhiteSpace(a.Street1) || string.IsNullOrWhiteSpace(a.City) || string.IsNullOrWhiteSpace(a.Postcode))
             throw new ArgumentException("Completa la dirección de envío (calle, ciudad y código postal).");

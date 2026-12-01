@@ -41,7 +41,7 @@ public record UpdatePrintEditionRequest(
     string? InteriorPath,
     string? CoverPath);
 
-public record ShippingAddressDto(
+public record PrintShippingAddressDto(
     string? Name,
     string Street1,
     string? Street2,
@@ -51,7 +51,7 @@ public record ShippingAddressDto(
     string Country,
     string? Phone);
 
-public record PrintQuoteRequest(ShippingAddressDto Address, int Quantity);
+public record PrintQuoteRequest(PrintShippingAddressDto Address, int Quantity);
 
 /// <summary>Una opción de envío con el total que paga el lector (libros + envío).</summary>
 public record PrintQuoteOptionDto(string Level, decimal BooksUsd, decimal ShippingUsd, decimal TotalUsd, string? MinDeliveryDate, string? MaxDeliveryDate);
@@ -60,7 +60,7 @@ public record PrintCheckoutRequest(
     string? BuyerName,
     string BuyerEmail,
     string? Language,
-    ShippingAddressDto Address,
+    PrintShippingAddressDto Address,
     string Level,
     int Quantity,
     string SuccessUrl,
