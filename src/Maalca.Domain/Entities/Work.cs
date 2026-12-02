@@ -62,6 +62,19 @@ public class Work : AuditableEntity
     /// negocio. Ver WorkPurchase.cs.
     /// </summary>
     public decimal? EbookPriceUsd { get; set; }
+
+    // ── Metadatos de tienda (KDP, IngramSpark, Lulu, Draft2Digital). Ver Creator/WorkMetadata.cs ──
+    /// <summary>Idioma del texto original ("es" | "en"); null = español.</summary>
+    public string? Language { get; set; }
+    /// <summary>Hasta 7 palabras clave de búsqueda (las de KDP), una por línea.</summary>
+    public string? Keywords { get; set; }
+    /// <summary>Hasta 3 códigos BISAC (ej. FIC019000), separados por coma.</summary>
+    public string? BisacCodes { get; set; }
+    /// <summary>Descripción para la tienda (más larga que la sinopsis; KDP admite 4000 caracteres).</summary>
+    public string? StoreDescription { get; set; }
+    public string? StoreDescriptionEn { get; set; }
+    /// <summary>Biografía del autor para la tienda.</summary>
+    public string? AuthorBio { get; set; }
     /// <summary>Sello de fuera de MaalCa (texto libre). Se ignora si hay ImprintId.</summary>
     public string? Imprint { get; set; }
     /// <summary>Nombre del autor como sale impreso en el libro ("Ciriaco Pichardo"). null = el nombre del espacio.</summary>

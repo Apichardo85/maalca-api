@@ -971,6 +971,12 @@ public class AppDbContext : DbContext
             entity.Property(e => e.Isbn).HasMaxLength(20);
             entity.Property(e => e.EbookPriceUsd).HasPrecision(10, 2);
             entity.Property(e => e.PrintIsbn).HasMaxLength(20);
+            entity.Property(e => e.Language).HasMaxLength(5);
+            entity.Property(e => e.Keywords).HasMaxLength(800);
+            entity.Property(e => e.BisacCodes).HasMaxLength(40);
+            entity.Property(e => e.StoreDescription).HasMaxLength(4000);
+            entity.Property(e => e.StoreDescriptionEn).HasMaxLength(4000);
+            entity.Property(e => e.AuthorBio).HasMaxLength(2000);
             entity.Property(e => e.Imprint).HasMaxLength(120);
             entity.Property(e => e.Byline).HasMaxLength(120);
             entity.Property(e => e.ContentNotice).HasMaxLength(300);

@@ -26,6 +26,7 @@ public static class WorkEndpoints
         services.AddSingleton<Maalca.Application.Creator.SignedIdTokens>();
         services.AddScoped<IWorkSalesService, Maalca.Application.Creator.WorkSalesService>();
         services.AddScoped<IRoyaltyService, Maalca.Application.Creator.RoyaltyService>();
+        services.AddScoped<IWorkMetadataService, Maalca.Application.Creator.WorkMetadataService>();
         services.AddHttpClient(WorkExportService.HttpClientName, c =>
         {
             c.Timeout = TimeSpan.FromSeconds(20);
@@ -216,6 +217,34 @@ public static class WorkEndpoints
                 if (file is null) return NotFound();
                 ctx.Response.Headers.CacheControl = "no-store";
                 return Results.File(file.Bytes, file.ContentType, file.FileName);
+            });
+        }).RequireAuthorization();
+
+        // ── Metadatos de tienda (autor o sello de la obra) ──────────────────────────
+        app.MapGet("/api/affiliates/{id:guid}/works/{workId:guid}/metadata", async (HttpContext ctx, IWorkMetadataService svc, Guid id, Guid workId) =>
+        {
+            if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+            var r = await svc.GetAsync(id, workId);
+            return r is null ? NotFound() : Results.Ok(r);
+        }).RequireAuthorization();
+
+        app.MapPut("/api/affiliates/{id:guid}/works/{workId:guid}/metadata", async (HttpContext ctx, IWorkMetadataService svc, Guid id, Guid workId, UpdateWorkMetadataRequest request) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await SaleGuard(async () =>
+            {
+                var r = await svc.UpdateAsync(id, workId, request);
+                return r is null ? NotFound() : Results.Ok(r);
+            });
+        }).RequireAuthorization();
+
+        app.MapPost("/api/affiliates/{id:guid}/works/{workId:guid}/metadata/suggest", async (HttpContext ctx, IWorkMetadataService svc, Guid id, Guid workId, CancellationToken ct) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await SaleGuard(async () =>
+            {
+                var r = await svc.SuggestAsync(id, workId, ct);
+                return r is null ? NotFound() : Results.Ok(r);
             });
         }).RequireAuthorization();
 
