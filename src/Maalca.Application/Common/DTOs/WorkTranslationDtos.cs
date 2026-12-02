@@ -21,7 +21,9 @@ public record WorkChapterTranslationRefDto(
     bool Reviewed,
     string? Error,
     decimal CostUsd,
-    DateTime? UpdatedAt
+    DateTime? UpdatedAt,
+    // Validado por el revisor humano (WorkTranslationReviewer).
+    bool Validated = false
 );
 
 public record WorkTranslationOverviewDto(
@@ -60,10 +62,42 @@ public record WorkChapterTranslationDetailDto(
     decimal CostUsd,
     DateTime? GeneratedAt,
     DateTime? ReviewedAt,
-    DateTime? PublishedAt
+    DateTime? PublishedAt,
+    DateTime? ValidatedAt = null
 );
 
 /// <summary>Guardar lo revisado. Marca la traducción como revisada contra el original actual.</summary>
 public record UpdateWorkChapterTranslationRequest(string Title, string? ContentHtml);
 
 public record PublishWorkChapterTranslationRequest(bool Published);
+
+// ── Revisión humana de la traducción (WorkTranslationReviewer) ─────────────────────────────────────
+
+public record TranslationReviewerDto(
+    Guid Id, string Name, string Email, string Status, int QuotedWords, decimal? PricePer1000Usd, decimal? QuoteUsd,
+    DateTime CreatedAt, DateTime? LastSentAt, DateTime? LastSeenAt, int ValidatedChapters, string Url);
+
+/// <summary>Panel del autor: revisores asignados y la cotización (palabras del original × precio por 1,000).</summary>
+public record TranslationReviewPanelDto(
+    string Language, int SourceWords, int Chapters, decimal? PricePer1000Usd, decimal? QuoteUsd,
+    IReadOnlyList<TranslationReviewerDto> Reviewers);
+
+public record AssignTranslationReviewerRequest(string Name, string Email);
+
+public record PublicReviewChapterRefDto(
+    Guid ChapterId, int Number, string SourceTitle, int SourceWords, string? Status, string? Title,
+    bool Stale, bool Validated);
+
+/// <summary>Lo que ve el revisor con su enlace: solo esta obra en este idioma.</summary>
+public record PublicTranslationReviewDto(
+    string WorkTitle, string Byline, string Language, string ReviewerName, string? Brief, string? Glossary,
+    IReadOnlyList<PublicReviewChapterRefDto> Chapters);
+
+public record PublicReviewChapterDto(
+    Guid ChapterId, int Number, string SourceTitle, string? SourceHtml, string? Status, string? Title, string? ContentHtml,
+    bool Stale, DateTime? ValidatedAt);
+
+/// <summary>Guardar la corrección; Validate = true la marca validada en el mismo paso.</summary>
+public record SaveReviewChapterRequest(string Title, string? ContentHtml, bool Validate);
+
+public record ValidateReviewChapterRequest(bool Validated);

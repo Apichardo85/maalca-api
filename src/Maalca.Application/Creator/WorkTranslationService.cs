@@ -83,7 +83,8 @@ public class WorkTranslationService : IWorkTranslationService
                 c.Id, c.Number, c.Title, c.WordCount,
                 t?.Status, t?.Title, t?.WordCount ?? 0,
                 t is not null && IsStale(t, Hash(c.Title, c.ContentHtml)),
-                t?.ReviewedAt is not null, t?.Error, t?.CostUsd ?? 0m, t?.UpdatedAt ?? t?.CreatedAt);
+                t?.ReviewedAt is not null, t?.Error, t?.CostUsd ?? 0m, t?.UpdatedAt ?? t?.CreatedAt,
+                t?.ValidatedAt is not null);
         }).ToList();
 
         var engine = await ResolveEngineAsync(CancellationToken.None);
@@ -188,8 +189,16 @@ public class WorkTranslationService : IWorkTranslationService
             t = new WorkChapterTranslation { WorkId = workId, ChapterId = chapterId, Language = lang, CreatedAt = now };
             _db.WorkChapterTranslations.Add(t);
         }
-        t.Title = r.Title.Trim();
-        t.ContentHtml = HtmlScrub.SanitizeRichText(r.ContentHtml);
+        var newTitle = r.Title.Trim();
+        var newHtml = HtmlScrub.SanitizeRichText(r.ContentHtml);
+        // Si el autor cambia lo que el revisor validó, la validación ya no vale.
+        if (t.ValidatedAt is not null && (t.Title != newTitle || t.ContentHtml != newHtml))
+        {
+            t.ValidatedAt = null;
+            t.ValidatedByReviewerId = null;
+        }
+        t.Title = newTitle;
+        t.ContentHtml = newHtml;
         t.WordCount = WorkService.CountWords(t.ContentHtml);
         // Guardar a mano detiene un borrador en cola: lo del autor manda.
         t.Status = t.Status == "published" ? "published" : "draft";
@@ -211,6 +220,9 @@ public class WorkTranslationService : IWorkTranslationService
             throw new ArgumentException("No hay traducción que publicar en este capítulo.");
         if (t.Status is "queued" or "generating")
             throw new ArgumentException("Espera a que termine el borrador, o guárdalo a mano, antes de publicar.");
+        if (published && t.ValidatedAt is null
+            && await _db.WorkTranslationReviewers.AnyAsync(x => x.WorkId == workId && x.Language == lang && x.Status == "active"))
+            throw new ArgumentException("Este capítulo todavía no lo valida la revisora. Se publica cuando lo valide.");
 
         var now = DateTime.UtcNow;
         t.Status = published ? "published" : "draft";
@@ -279,6 +291,8 @@ public class WorkTranslationService : IWorkTranslationService
             current.GeneratedAt = current.UpdatedAt;
             current.ReviewedAt = null;
             current.PublishedAt = null;
+            current.ValidatedAt = null;
+            current.ValidatedByReviewerId = null;
         }
         else if (outcome.Retry && current.Attempts < MaxAttempts)
         {
@@ -483,5 +497,5 @@ public class WorkTranslationService : IWorkTranslationService
             t?.Status, t?.Title, t?.ContentHtml,
             t is not null && IsStale(t, Hash(ch.Title, ch.ContentHtml)),
             t?.ReviewedAt is not null, t?.Error, t?.ModelId, t?.CostUsd ?? 0m,
-            t?.GeneratedAt, t?.ReviewedAt, t?.PublishedAt);
+            t?.GeneratedAt, t?.ReviewedAt, t?.PublishedAt, t?.ValidatedAt);
 }

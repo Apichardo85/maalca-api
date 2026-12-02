@@ -85,6 +85,9 @@ public class AppDbContext : DbContext
     public DbSet<WorkChapterTranslation> WorkChapterTranslations => Set<WorkChapterTranslation>();
     public DbSet<ImprintAuthor> ImprintAuthors => Set<ImprintAuthor>();
     public DbSet<ImprintInvitation> ImprintInvitations => Set<ImprintInvitation>();
+    public DbSet<ImprintContractTemplate> ImprintContractTemplates => Set<ImprintContractTemplate>();
+    public DbSet<ImprintContractSignature> ImprintContractSignatures => Set<ImprintContractSignature>();
+    public DbSet<WorkTranslationReviewer> WorkTranslationReviewers => Set<WorkTranslationReviewer>();
     public DbSet<PlatformSettings> PlatformSettings => Set<PlatformSettings>();
     public DbSet<LiteraryProfile> LiteraryProfiles => Set<LiteraryProfile>();
     public DbSet<ImprintCollection> ImprintCollections => Set<ImprintCollection>();
@@ -1036,6 +1039,48 @@ public class AppDbContext : DbContext
             entity.HasIndex(e => new { e.ImprintId, e.SortOrder });
         });
 
+        modelBuilder.Entity<ImprintContractTemplate>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Title).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.Body).IsRequired().HasMaxLength(30000);
+            entity.Property(e => e.TitleEn).HasMaxLength(200);
+            entity.Property(e => e.BodyEn).HasMaxLength(30000);
+            entity.Property(e => e.SignerName).HasMaxLength(200);
+            entity.HasOne(e => e.Imprint).WithMany().HasForeignKey(e => e.ImprintId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => e.ImprintId).IsUnique();
+        });
+
+        modelBuilder.Entity<ImprintContractSignature>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Language).IsRequired().HasMaxLength(5);
+            entity.Property(e => e.Title).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.Body).IsRequired();
+            entity.Property(e => e.DocumentHash).IsRequired().HasMaxLength(64);
+            entity.Property(e => e.SignedByName).IsRequired().HasMaxLength(160);
+            entity.Property(e => e.SignedByEmail).HasMaxLength(256);
+            entity.Property(e => e.SignedByUserId).HasMaxLength(100);
+            entity.Property(e => e.ImprintSignerName).HasMaxLength(200);
+            entity.Property(e => e.Ip).HasMaxLength(64);
+            entity.Property(e => e.UserAgent).HasMaxLength(400);
+            entity.HasOne(e => e.Contract).WithMany().HasForeignKey(e => e.ContractId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.ContractId, e.SignedAt });
+        });
+
+        modelBuilder.Entity<WorkTranslationReviewer>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Language).IsRequired().HasMaxLength(5);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(160);
+            entity.Property(e => e.Email).IsRequired().HasMaxLength(256);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.PricePer1000Usd).HasPrecision(10, 2);
+            entity.Property(e => e.QuoteUsd).HasPrecision(10, 2);
+            entity.HasOne(e => e.Work).WithMany().HasForeignKey(e => e.WorkId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.WorkId, e.Language, e.Status });
+        });
+
         modelBuilder.Entity<ImprintInvitation>(entity =>
         {
             entity.HasKey(e => e.Id);
@@ -1121,6 +1166,10 @@ public class AppDbContext : DbContext
                   .WithMany()
                   .HasForeignKey(e => e.ChapterId)
                   .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<WorkTranslationReviewer>()
+                  .WithMany()
+                  .HasForeignKey(e => e.ValidatedByReviewerId)
+                  .OnDelete(DeleteBehavior.SetNull);
             entity.HasIndex(e => new { e.ChapterId, e.Language }).IsUnique();
             entity.HasIndex(e => new { e.WorkId, e.Language });
             entity.HasIndex(e => e.Status);

@@ -25,6 +25,9 @@ public interface IReaderMailer
     /// <summary>Invitación de un sello a publicar con él (a alguien que quizá no tiene espacio todavía).</summary>
     Task<bool> SendImprintInviteAsync(Affiliate imprint, string email, string? name, string url);
 
+    /// <summary>Enlace de revisión de traducción para la revisora (sin cuenta de MaalCa).</summary>
+    Task<bool> SendTranslationReviewAsync(Affiliate author, string email, string name, string workTitle, string language, string url);
+
     /// <summary>Pedido impreso: stage "received" (se manda a imprimir) o "shipped" (con el rastreo).</summary>
     Task<bool> SendPrintOrderAsync(Affiliate seller, string email, string? name, string language, string title, string stage, string url, string? trackingUrl);
 
@@ -104,6 +107,13 @@ public sealed class ReaderMailer : IReaderMailer
     {
         var payload = new { email, name, url, author = Brand(imprint) };
         var res = await PostAsync("imprint-invite", payload);
+        return res is not null;
+    }
+
+    public async Task<bool> SendTranslationReviewAsync(Affiliate author, string email, string name, string workTitle, string language, string url)
+    {
+        var payload = new { email, name, workTitle, language, url, author = Brand(author) };
+        var res = await PostAsync("translation-review", payload);
         return res is not null;
     }
 

@@ -22,7 +22,9 @@ public record ImprintContractDto(
     DateTime CreatedAt,
     DateTime? RespondedAt,
     DateTime? EndedAt,
-    int WorkCount);
+    int WorkCount,
+    // Última firma del contrato de edición (ImprintContractSignature). null = sin firmar.
+    DateTime? SignedAt);
 
 /// <summary>El sello invita a un autor por la dirección de su espacio (maalca.com/{slug}); se guarda su llave.</summary>
 public record InviteImprintAuthorRequest(

@@ -313,7 +313,9 @@ public class ImprintService : IImprintService
         if (contract is null) return null;
         if (contract.Status != "invited")
             throw new ArgumentException("Sello: esta invitación ya no está pendiente.");
-        contract.Status = accept ? "active" : "declined";
+        // Aceptar es firmar el contrato de edición (ImprintContractService.SignAsync); aquí solo se rechaza.
+        if (accept) throw new ArgumentException("Para aceptar, lee y firma el contrato de edición.");
+        contract.Status = "declined";
         contract.RespondedAt = DateTime.UtcNow;
         contract.UpdatedAt = DateTime.UtcNow;
         if (accept && contract.StartsOn is null) contract.StartsOn = DateTime.UtcNow.Date;
@@ -372,12 +374,18 @@ public class ImprintService : IImprintService
             .Select(g => new { g.Key.AffiliateId, g.Key.ImprintId, Count = g.Count() })
             .ToListAsync();
 
+        var ids = rows.Select(r => r.Id).ToList();
+        var signed = await _db.ImprintContractSignatures.AsNoTracking().Where(x => ids.Contains(x.ContractId))
+            .GroupBy(x => x.ContractId).Select(g => new { g.Key, At = g.Max(x => x.SignedAt) })
+            .ToDictionaryAsync(x => x.Key, x => (DateTime?)x.At);
+
         return rows.Select(c => new ImprintContractDto(
             c.Id, c.ImprintId, c.Imprint?.Name ?? string.Empty, c.Imprint?.Slug, c.Imprint?.LogoUrl,
             c.AuthorId, c.Author?.Name ?? string.Empty, c.Author?.Slug,
             c.Status, c.RoyaltyEbookPercent, c.RoyaltyPrintPercent, SplitRights(c.Rights),
             c.StartsOn, c.EndsOn, c.Notes, c.CreatedAt, c.RespondedAt, c.EndedAt,
-            counts.FirstOrDefault(x => x.AffiliateId == c.AuthorId && x.ImprintId == c.ImprintId)?.Count ?? 0)).ToList();
+            counts.FirstOrDefault(x => x.AffiliateId == c.AuthorId && x.ImprintId == c.ImprintId)?.Count ?? 0,
+            signed.TryGetValue(c.Id, out var at) ? at : null)).ToList();
     }
 
     private static void ApplyTerms(ImprintAuthor c, decimal ebook, decimal print, IReadOnlyList<string>? rights,

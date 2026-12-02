@@ -20,6 +20,8 @@ public static class WorkEndpoints
         services.AddHostedService<Maalca.Api.Workers.WorkTranslationWorker>();
         // Sello editorial (contratos autor ↔ sello) y exportación de libros (EPUB).
         services.AddScoped<IImprintService, ImprintService>();
+        services.AddScoped<IImprintContractService, ImprintContractService>();
+        services.AddScoped<ITranslationReviewService, TranslationReviewService>();
         services.AddScoped<IWorkExportService, WorkExportService>();
         services.AddScoped<ILiteraryService, LiteraryService>();
         // Venta directa de obras (EPUB): checkout en la cuenta Connect de quien vende y descarga firmada.
@@ -434,6 +436,125 @@ public static class WorkEndpoints
         }).RequireAuthorization();
 
         // Público: lo que ve quien abre el enlace del correo.
+        // ── Contrato de edición (plantilla del sello, documento, firma del autor) ──────
+        app.MapGet("/api/affiliates/{id:guid}/imprint/contract-template", async (HttpContext ctx, IImprintContractService svc, Guid id) =>
+        {
+            if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () => Results.Ok(await svc.GetTemplateAsync(id)));
+        }).RequireAuthorization();
+
+        app.MapPut("/api/affiliates/{id:guid}/imprint/contract-template", async (HttpContext ctx, IImprintContractService svc, Guid id, SaveImprintContractTemplateRequest request) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () => Results.Ok(await svc.SaveTemplateAsync(id, request)));
+        }).RequireAuthorization();
+
+        app.MapDelete("/api/affiliates/{id:guid}/imprint/contract-template", async (HttpContext ctx, IImprintContractService svc, Guid id) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await ImprintGuard(async () => Results.Ok(await svc.ResetTemplateAsync(id)));
+        }).RequireAuthorization();
+
+        app.MapGet("/api/affiliates/{id:guid}/imprint/authors/{contractId:guid}/document", async (HttpContext ctx, IImprintContractService svc, Guid id, Guid contractId, string? lang) =>
+        {
+            if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+            ctx.Response.Headers.CacheControl = "private, no-store";
+            var result = await svc.GetForImprintAsync(id, contractId, lang);
+            return result is null ? NotFound() : Results.Ok(result);
+        }).RequireAuthorization();
+
+        app.MapGet("/api/affiliates/{id:guid}/imprint-contracts/{contractId:guid}/document", async (HttpContext ctx, IImprintContractService svc, Guid id, Guid contractId, string? lang) =>
+        {
+            if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+            ctx.Response.Headers.CacheControl = "private, no-store";
+            var result = await svc.GetForAuthorAsync(id, contractId, lang);
+            return result is null ? NotFound() : Results.Ok(result);
+        }).RequireAuthorization();
+
+        app.MapPost("/api/affiliates/{id:guid}/imprint-contracts/{contractId:guid}/sign", async (HttpContext ctx, IImprintContractService svc, Guid id, Guid contractId, SignImprintContractRequest request) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            var ip = ctx.Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim()
+                     ?? ctx.Connection.RemoteIpAddress?.ToString();
+            var ua = ctx.Request.Headers["X-Client-User-Agent"].FirstOrDefault() ?? ctx.Request.Headers.UserAgent.ToString();
+            return await Guard(async () =>
+            {
+                var result = await svc.SignAsync(id, contractId, request, ctx.User.FindFirst("email")?.Value, ctx.User.FindFirst("sub")?.Value, ip, ua);
+                return result is null ? NotFound() : Results.Ok(result);
+            });
+        }).RequireAuthorization();
+
+        // ── Revisión humana de traducción: panel del autor ─────────────────────────
+        const string rv = "/api/affiliates/{id:guid}/works/{workId:guid}/translations/{lang}/reviewers";
+        app.MapGet(rv, async (HttpContext ctx, ITranslationReviewService svc, Guid id, Guid workId, string lang) =>
+        {
+            if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+            return await Guard(async () =>
+            {
+                var r = await svc.GetPanelAsync(id, workId, lang);
+                return r is null ? NotFound() : Results.Ok(r);
+            });
+        }).RequireAuthorization();
+
+        app.MapPost(rv, async (HttpContext ctx, ITranslationReviewService svc, Guid id, Guid workId, string lang, AssignTranslationReviewerRequest request) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await SaleGuard(async () =>
+            {
+                var r = await svc.AssignAsync(id, workId, lang, request);
+                return r is null ? NotFound() : Results.Ok(r);
+            });
+        }).RequireAuthorization();
+
+        app.MapPost(rv + "/{reviewerId:guid}/resend", async (HttpContext ctx, ITranslationReviewService svc, Guid id, Guid workId, string lang, Guid reviewerId) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await SaleGuard(async () =>
+            {
+                var r = await svc.ResendAsync(id, workId, lang, reviewerId);
+                return r is null ? NotFound() : Results.Ok(r);
+            });
+        }).RequireAuthorization();
+
+        app.MapPost(rv + "/{reviewerId:guid}/revoke", async (HttpContext ctx, ITranslationReviewService svc, Guid id, Guid workId, string lang, Guid reviewerId) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await Guard(async () =>
+            {
+                var r = await svc.RevokeAsync(id, workId, lang, reviewerId);
+                return r is null ? NotFound() : Results.Ok(r);
+            });
+        }).RequireAuthorization();
+
+        // ── Revisión humana de traducción: la revisora, con su enlace firmado ──────
+        app.MapGet("/api/public/translation-review/{token}", async (HttpContext ctx, ITranslationReviewService svc, string token) =>
+        {
+            ctx.Response.Headers.CacheControl = "private, no-store";
+            var r = await svc.GetPublicAsync(token);
+            return r is null ? NotFound() : Results.Ok(r);
+        });
+
+        app.MapGet("/api/public/translation-review/{token}/chapters/{chapterId:guid}", async (HttpContext ctx, ITranslationReviewService svc, string token, Guid chapterId) =>
+        {
+            ctx.Response.Headers.CacheControl = "private, no-store";
+            var r = await svc.GetPublicChapterAsync(token, chapterId);
+            return r is null ? NotFound() : Results.Ok(r);
+        });
+
+        app.MapPut("/api/public/translation-review/{token}/chapters/{chapterId:guid}", async (ITranslationReviewService svc, string token, Guid chapterId, SaveReviewChapterRequest request) =>
+            await Guard(async () =>
+            {
+                var r = await svc.SavePublicChapterAsync(token, chapterId, request);
+                return r is null ? NotFound() : Results.Ok(r);
+            }));
+
+        app.MapPost("/api/public/translation-review/{token}/chapters/{chapterId:guid}/validate", async (ITranslationReviewService svc, string token, Guid chapterId, ValidateReviewChapterRequest request) =>
+            await Guard(async () =>
+            {
+                var r = await svc.ValidatePublicChapterAsync(token, chapterId, request.Validated);
+                return r is null ? NotFound() : Results.Ok(r);
+            }));
+
         app.MapGet("/api/public/imprint-invitations/{token}", async (HttpContext ctx, IImprintService svc, string token) =>
         {
             ctx.Response.Headers.CacheControl = "private, no-store";

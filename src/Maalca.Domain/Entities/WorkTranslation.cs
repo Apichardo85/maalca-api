@@ -58,7 +58,35 @@ public class WorkChapterTranslation : AuditableEntity
     /// <summary>Última vez que el autor guardó cambios a mano. Con valor, regenerar pide confirmación.</summary>
     public DateTime? ReviewedAt { get; set; }
     public DateTime? PublishedAt { get; set; }
+    /// <summary>Validado por un revisor humano (WorkTranslationReviewer). Si el texto cambia después, se pierde.</summary>
+    public DateTime? ValidatedAt { get; set; }
+    public Guid? ValidatedByReviewerId { get; set; }
 
     public Work? Work { get; set; }
     public WorkChapter? Chapter { get; set; }
+}
+
+/// <summary>
+/// Revisor(a) humano(a) de una traducción: entra con un enlace firmado (sin cuenta de MaalCa) que solo abre esta
+/// obra en este idioma. Ve el original junto al borrador, corrige y valida capítulo por capítulo. El autor la
+/// asigna, le reenvía el enlace o la retira (Status = revoked deja el enlace sin efecto).
+///
+/// Cotización: palabras del original × precio por 1,000 palabras (extra de plataforma "editorial-traduccion"),
+/// guardado al asignar para que no cambie si el precio cambia después.
+/// </summary>
+public class WorkTranslationReviewer : AuditableEntity
+{
+    public Guid WorkId { get; set; }
+    public string Language { get; set; } = "en";
+    public string Name { get; set; } = string.Empty;
+    public string Email { get; set; } = string.Empty;
+    /// <summary>"active" | "revoked".</summary>
+    public string Status { get; set; } = "active";
+    public int QuotedWords { get; set; }
+    public decimal? PricePer1000Usd { get; set; }
+    public decimal? QuoteUsd { get; set; }
+    public DateTime? LastSentAt { get; set; }
+    public DateTime? LastSeenAt { get; set; }
+
+    public Work? Work { get; set; }
 }

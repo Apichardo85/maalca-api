@@ -67,3 +67,45 @@ public class ImprintInvitation : AuditableEntity
 
     public Affiliate? Imprint { get; set; }
 }
+
+/// <summary>
+/// Plantilla del contrato de edición de un sello. Una por sello; sin fila se usa la plantilla base de MaalCa.
+/// El texto lleva etiquetas {{Clave}} que se llenan con los términos de cada contrato (ImprintAuthor) al firmar.
+/// Hay versión en español y en inglés: el autor firma la que lee, y esa es la que queda guardada.
+/// </summary>
+public class ImprintContractTemplate : AuditableEntity
+{
+    public Guid ImprintId { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Body { get; set; } = string.Empty;
+    public string? TitleEn { get; set; }
+    public string? BodyEn { get; set; }
+    /// <summary>Quién firma por el sello (nombre y cargo). Sale en el bloque de firmas.</summary>
+    public string? SignerName { get; set; }
+
+    public Affiliate? Imprint { get; set; }
+}
+
+/// <summary>
+/// Firma de un contrato de edición: copia exacta del texto que el autor leyó (título, cuerpo, idioma, huella
+/// SHA-256), quién firmó y desde dónde. Nunca se edita: si el sello cambia los términos, el contrato vuelve a
+/// invitación y hace falta una firma nueva; las anteriores quedan como historia.
+/// </summary>
+public class ImprintContractSignature : BaseEntity
+{
+    public Guid ContractId { get; set; }
+    public string Language { get; set; } = "es";
+    public string Title { get; set; } = string.Empty;
+    public string Body { get; set; } = string.Empty;
+    public string DocumentHash { get; set; } = string.Empty;
+    public string SignedByName { get; set; } = string.Empty;
+    public string? SignedByEmail { get; set; }
+    /// <summary>Usuario de Supabase que firmó (sub del token).</summary>
+    public string? SignedByUserId { get; set; }
+    public string? ImprintSignerName { get; set; }
+    public string? Ip { get; set; }
+    public string? UserAgent { get; set; }
+    public DateTime SignedAt { get; set; }
+
+    public ImprintAuthor? Contract { get; set; }
+}

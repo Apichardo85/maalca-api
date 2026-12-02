@@ -13,6 +13,7 @@ public sealed class SignedIdTokens
 {
     public const string EbookDownload = "ebook-download";
     public const string ImprintInvite = "imprint-invite";
+    public const string TranslationReview = "translation-review";
 
     private readonly byte[] _key;
 
