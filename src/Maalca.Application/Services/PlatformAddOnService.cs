@@ -91,7 +91,7 @@ public class PlatformAddOnService : IPlatformAddOnService
     private static void Apply(PlatformAddOn addOn, UpsertPlatformAddOnRequest r, string? adminEmail)
     {
         if (!Enum.TryParse<AddOnUnit>(r.Unit, ignoreCase: true, out var unit) || !Enum.IsDefined(unit))
-            throw new ArgumentException($"Unidad inválida '{r.Unit}'. Usa OneTime, Monthly, PerLocationMonthly o Block5h.");
+            throw new ArgumentException($"Unidad inválida '{r.Unit}'. Usa OneTime, Monthly, PerLocationMonthly, Block5h o Per1000Words.");
         if (r.Price < 0 || r.Price > 10_000)
             throw new ArgumentException("El precio debe estar entre 0 y 10,000.");
         if (r.VolumePrice is not null && (r.VolumePrice < 0 || r.VolumePrice > 10_000))
