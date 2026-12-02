@@ -56,5 +56,7 @@ public record ConnectAccountStatusDto(
     bool ChargesEnabled,
     bool PayoutsEnabled,
     bool DetailsSubmitted,
-    string? Country = null
+    string? Country = null,
+    // Puede recibir transferencias de la plataforma (reparto al momento de ventas de un sello).
+    bool TransfersEnabled = false
 );

@@ -23,10 +23,12 @@ public class WorkSalesService : IWorkSalesService
     private readonly IReaderMailer _mailer;
     private readonly SignedIdTokens _tokens;
     private readonly IPrintSalesService _print;
+    private readonly IWorkSplitService _split;
     private readonly ILogger<WorkSalesService> _logger;
 
-    public WorkSalesService(AppDbContext db, IWorkExportService export, IReaderMailer mailer, SignedIdTokens tokens, IPrintSalesService print, ILogger<WorkSalesService> logger)
+    public WorkSalesService(AppDbContext db, IWorkExportService export, IReaderMailer mailer, SignedIdTokens tokens, IPrintSalesService print, IWorkSplitService split, ILogger<WorkSalesService> logger)
     {
+        _split = split;
         _print = print;
         _db = db;
         _export = export;
@@ -118,7 +120,11 @@ public class WorkSalesService : IWorkSalesService
             .Take(200)
             .Select(p => new WorkPurchaseDto(p.Id, p.WorkId, p.Work.Title, p.Status, p.Amount, p.Currency, p.BuyerName, p.BuyerEmail,
                 p.Language, p.CreatedAt, p.PaidAt, p.DownloadCount, p.LastDownloadAt,
-                p.Format, p.Quantity, p.ShipCity, p.ShipCountry, p.LuluStatus, p.TrackingUrl, p.FulfillmentError))
+                p.Format, p.Quantity, p.ShipCity, p.ShipCountry, p.LuluStatus, p.TrackingUrl, p.FulfillmentError,
+                p.PaymentMode, p.SplitNetUsd,
+                _db.WorkPurchaseSplits.Where(x => x.PurchaseId == p.Id && x.Party == "author").Select(x => (decimal?)x.Amount).FirstOrDefault(),
+                _db.WorkPurchaseSplits.Where(x => x.PurchaseId == p.Id && x.Party == "imprint").Select(x => (decimal?)x.Amount).FirstOrDefault(),
+                _db.WorkPurchaseSplits.Where(x => x.PurchaseId == p.Id).OrderBy(x => x.Status == "failed" ? 0 : x.Status == "reversed" ? 1 : x.Status == "pending" ? 2 : 3).Select(x => x.Status).FirstOrDefault()))
             .ToListAsync();
     }
 
@@ -170,8 +176,10 @@ public class WorkSalesService : IWorkSalesService
         var pre = await _export.PreflightAsync(work.AffiliateId, work.Id, "es", ct);
         if (pre?.Ready != true) throw new InvalidOperationException("Este libro todavía no se puede comprar aquí.");
 
+        var plan = await _split.PlanAsync(work, seller, "ebook", ct);
         var purchase = new WorkPurchase
         {
+            PaymentMode = plan is null ? "direct" : "split",
             WorkId = work.Id,
             SellerAffiliateId = seller.Id,
             AuthorAffiliateId = work.AffiliateId,
@@ -215,7 +223,16 @@ public class WorkSalesService : IWorkSalesService
             CustomerEmail = email,
             Locale = purchase.Language,
             Metadata = new Dictionary<string, string> { ["maalca_kind"] = "work_purchase", ["work_purchase_id"] = purchase.Id.ToString() },
-        }, new RequestOptions { StripeAccount = seller.StripeConnectAccountId, ApiKey = ApiKey() }, ct);
+            // Reparto al momento: el cobro entra a la plataforma a nombre del sello y al pagarse se reparte.
+            PaymentIntentData = plan is null ? null : new SessionPaymentIntentDataOptions
+            {
+                OnBehalfOf = plan.ImprintAccountId,
+                TransferGroup = purchase.Id.ToString(),
+                Metadata = new Dictionary<string, string> { ["maalca_kind"] = "work_purchase", ["work_purchase_id"] = purchase.Id.ToString() },
+            },
+        }, plan is null
+            ? new RequestOptions { StripeAccount = seller.StripeConnectAccountId, ApiKey = ApiKey() }
+            : new RequestOptions { ApiKey = ApiKey() }, ct);
 
         purchase.StripeCheckoutSessionId = session.Id;
         await _db.SaveChangesAsync(ct);
@@ -238,7 +255,36 @@ public class WorkSalesService : IWorkSalesService
         purchase.RefundedAt = DateTime.UtcNow;
         purchase.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+        if (purchase.PaymentMode == "split") await _split.ReverseAsync(purchase.Id);
         if (purchase.Format == "print") await _print.CancelAsync(purchase.Id);
+    }
+
+    /// <summary>
+    /// Reembolso pedido por quien vende desde su panel. Una venta con reparto vive en la cuenta de la plataforma
+    /// (el sello no la ve en su Stripe), así que se reembolsa desde aquí; una directa, en la cuenta del sello.
+    /// Luego se aplica igual que el aviso de Stripe (revierte el reparto, cancela la impresión si se puede).
+    /// </summary>
+    public async Task<bool> RefundAsync(Guid affiliateId, Guid purchaseId, CancellationToken ct = default)
+    {
+        var purchase = await _db.WorkPurchases.Include(p => p.Seller)
+            .FirstOrDefaultAsync(p => p.Id == purchaseId && p.SellerAffiliateId == affiliateId, ct);
+        if (purchase is null) return false;
+        if (purchase.Status != "paid" || string.IsNullOrEmpty(purchase.StripePaymentIntentId))
+            throw new InvalidOperationException("Solo se reembolsa una compra pagada.");
+        var opts = purchase.PaymentMode == "split"
+            ? new RequestOptions { ApiKey = ApiKey(), IdempotencyKey = $"work-refund-{purchase.Id}" }
+            : new RequestOptions { ApiKey = ApiKey(), StripeAccount = purchase.Seller.StripeConnectAccountId, IdempotencyKey = $"work-refund-{purchase.Id}" };
+        try
+        {
+            await new RefundService().CreateAsync(new RefundCreateOptions { PaymentIntent = purchase.StripePaymentIntentId }, opts, ct);
+        }
+        catch (StripeException ex)
+        {
+            _logger.LogWarning(ex, "[WorkSales] Reembolso de {Purchase} rechazado", purchase.Id);
+            throw new InvalidOperationException(ex.StripeError?.Message ?? "Stripe no aceptó el reembolso.");
+        }
+        await RefundFromWebhookAsync(purchase.StripePaymentIntentId);
+        return true;
     }
 
     /// <summary>
@@ -252,12 +298,14 @@ public class WorkSalesService : IWorkSalesService
             .FirstOrDefaultAsync(p => p.StripeCheckoutSessionId == checkoutSessionId);
         if (purchase is null) return null;
 
-        if (purchase.Status == "pending" && !string.IsNullOrEmpty(purchase.Seller.StripeConnectAccountId))
+        if (purchase.Status == "pending" && (purchase.PaymentMode == "split" || !string.IsNullOrEmpty(purchase.Seller.StripeConnectAccountId)))
         {
             try
             {
-                var session = await new SessionService().GetAsync(checkoutSessionId, null,
-                    new RequestOptions { StripeAccount = purchase.Seller.StripeConnectAccountId, ApiKey = ApiKey() });
+                // Con reparto, la sesión vive en la cuenta de la plataforma.
+                var session = await new SessionService().GetAsync(checkoutSessionId, null, purchase.PaymentMode == "split"
+                    ? new RequestOptions { ApiKey = ApiKey() }
+                    : new RequestOptions { StripeAccount = purchase.Seller.StripeConnectAccountId, ApiKey = ApiKey() });
                 if (session.PaymentStatus == "paid")
                     await MarkPaidAsync(purchase, session.PaymentIntentId, session.CustomerDetails?.Name);
             }
@@ -316,6 +364,11 @@ public class WorkSalesService : IWorkSalesService
         catch (DbUpdateConcurrencyException)
         {
             return;
+        }
+        if (purchase.PaymentMode == "split")
+        {
+            try { await _split.ExecuteAsync(purchase.Id); }
+            catch (Exception ex) { _logger.LogError(ex, "[WorkSales] Reparto de {Purchase} falló", purchase.Id); }
         }
         if (purchase.Format == "print") await _print.FulfillAsync(purchase.Id);
         else await SendLinkAsync(purchase);

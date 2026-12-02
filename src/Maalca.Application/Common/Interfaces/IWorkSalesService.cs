@@ -19,6 +19,9 @@ public interface IWorkSalesService
     /// <summary>null = la obra no existe o no se vende directo.</summary>
     Task<PublicEbookSaleDto?> GetPublicSaleAsync(Guid workId);
     Task<CreateWorkCheckoutResponse?> CreateCheckoutAsync(string authorSlug, string workSlug, CreateWorkCheckoutRequest request, CancellationToken ct = default);
+    /// <summary>Reembolso desde el panel de quien vende (revierte el reparto al momento si lo hubo).</summary>
+    Task<bool> RefundAsync(Guid affiliateId, Guid purchaseId, CancellationToken ct = default);
+
     Task ConfirmFromWebhookAsync(string checkoutSessionId, string? paymentIntentId, string? buyerName, string? buyerEmail);
     Task RefundFromWebhookAsync(string paymentIntentId);
     Task<WorkPurchaseAccessDto?> GetBySessionAsync(string checkoutSessionId);

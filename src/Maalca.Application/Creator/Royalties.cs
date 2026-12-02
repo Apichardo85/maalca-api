@@ -285,20 +285,21 @@ public class RoyaltyService : IRoyaltyService
     {
         var rows = await _db.WorkPurchases.AsNoTracking()
             .Where(p => p.SellerAffiliateId == imprintId && p.Status == "paid" && p.PaidAt != null)
-            .Select(p => new { p.WorkId, p.Work.Title, p.AuthorAffiliateId, p.PaidAt, p.Amount, p.Currency, p.Format, p.Quantity, p.PrintCostUsd })
+            .Select(p => new { p.WorkId, p.Work.Title, p.AuthorAffiliateId, p.PaidAt, p.Amount, p.Currency, p.Format, p.Quantity, p.PrintCostUsd, p.PaymentMode, p.SplitNetUsd })
             .ToListAsync();
         // Impreso: lo que le queda al sello es lo cobrado menos lo que costó Lulu (impresión + envío + impuestos).
+        // Con reparto al momento la base es la del reparto (también sin la comisión de Stripe). Una línea por compra:
+        // la regalía se redondea compra por compra, igual que el pago automático del reparto, y el saldo cierra en cero.
         return rows
             .Select(r => new
             {
                 r.WorkId, r.Title, r.AuthorAffiliateId, Period = r.PaidAt!.Value.ToString("yyyy-MM"), r.Currency,
                 Format = r.Format == "print" ? "print" : "ebook",
                 Units = r.Format == "print" ? r.Quantity : 1,
-                Net = r.Amount - (r.Format == "print" ? r.PrintCostUsd ?? 0m : 0m),
+                Net = r.PaymentMode == "split" && r.SplitNetUsd is decimal split ? split : r.Amount - (r.Format == "print" ? r.PrintCostUsd ?? 0m : 0m),
             })
             .Where(r => (from == null || string.Compare(r.Period, from) >= 0) && (to == null || string.Compare(r.Period, to) <= 0))
-            .GroupBy(r => (r.WorkId, r.Title, r.AuthorAffiliateId, r.Format, r.Period, r.Currency))
-            .Select(g => new DirectLine(g.Key.WorkId, g.Key.Title, g.Key.AuthorAffiliateId, g.Key.Format, g.Key.Period, g.Sum(x => x.Units), g.Sum(x => x.Net), g.Key.Currency))
+            .Select(r => new DirectLine(r.WorkId, r.Title, r.AuthorAffiliateId, r.Format, r.Period, r.Units, r.Net, r.Currency))
             .ToList();
     }
 

@@ -69,4 +69,42 @@ public class WorkPurchase : BaseEntity
     /// <summary>Por qué no se pudo mandar a imprimir (para reintentar desde el panel).</summary>
     public string? FulfillmentError { get; set; }
     public DateTime? ShippedAt { get; set; }
+
+    // ── Reparto al momento (ventas de obras de un sello) ─────────────────────────
+    /// <summary>
+    /// "direct": cobro directo en la cuenta de Stripe de quien vende (como siempre). "split": el cobro entra a la
+    /// plataforma a nombre del sello (on_behalf_of) y al pagarse se reparte: al autor su % del contrato y al sello
+    /// el resto, cada uno a su cuenta conectada (WorkPurchaseSplit). Se decide al crear el checkout.
+    /// </summary>
+    public string PaymentMode { get; set; } = "direct";
+    public string? StripeChargeId { get; set; }
+    /// <summary>Comisión de Stripe del cobro (split: la paga la plataforma y sale del neto).</summary>
+    public decimal? StripeFeeUsd { get; set; }
+    /// <summary>Base del reparto: cobrado − comisión de Stripe − costo de Lulu (impreso).</summary>
+    public decimal? SplitNetUsd { get; set; }
+}
+
+
+/// <summary>
+/// Una parte del reparto al momento de una venta (WorkPurchase con PaymentMode "split"): lo que le toca al autor o
+/// al sello y la transferencia de Stripe que se lo llevó a su cuenta conectada. Si la transferencia al autor falla,
+/// su parte se le transfiere al sello y la regalía queda pendiente en el estado de cuenta (como una venta de tienda).
+/// </summary>
+public class WorkPurchaseSplit : BaseEntity
+{
+    public Guid PurchaseId { get; set; }
+    public WorkPurchase Purchase { get; set; } = null!;
+    /// <summary>"author" | "imprint".</summary>
+    public string Party { get; set; } = "author";
+    public Guid AffiliateId { get; set; }
+    public Affiliate Affiliate { get; set; } = null!;
+    public decimal Amount { get; set; }
+    /// <summary>% del contrato aplicado (solo autor).</summary>
+    public decimal? Percent { get; set; }
+    /// <summary>"pending" | "sent" | "failed" | "reversed".</summary>
+    public string Status { get; set; } = "pending";
+    public string? StripeTransferId { get; set; }
+    public string? Error { get; set; }
+    public DateTime? SentAt { get; set; }
+    public DateTime? ReversedAt { get; set; }
 }

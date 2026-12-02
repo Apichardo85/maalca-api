@@ -27,6 +27,7 @@ public static class WorkEndpoints
         // Venta directa de obras (EPUB): checkout en la cuenta Connect de quien vende y descarga firmada.
         services.AddSingleton<Maalca.Application.Creator.SignedIdTokens>();
         services.AddScoped<IWorkSalesService, Maalca.Application.Creator.WorkSalesService>();
+        services.AddScoped<Maalca.Application.Creator.IWorkSplitService, Maalca.Application.Creator.WorkSplitService>();
         services.AddScoped<IRoyaltyService, Maalca.Application.Creator.RoyaltyService>();
         services.AddScoped<IWorkMetadataService, Maalca.Application.Creator.WorkMetadataService>();
         services.AddHttpClient(WorkExportService.HttpClientName, c =>
@@ -281,6 +282,12 @@ public static class WorkEndpoints
             return await svc.ResendAsync(id, purchaseId)
                 ? Results.Ok(new { sent = true })
                 : Results.Json(new { error = new { code = "NOT_SENT", message = "No se pudo reenviar (compra no pagada o correo sin configurar)." } }, statusCode: 409);
+        }).RequireAuthorization();
+
+        app.MapPost("/api/affiliates/{id:guid}/works/purchases/{purchaseId:guid}/refund", async (HttpContext ctx, IWorkSalesService svc, Guid id, Guid purchaseId, CancellationToken ct) =>
+        {
+            if (!CanWrite(ctx, id)) return Results.Forbid();
+            return await SaleGuard(async () => await svc.RefundAsync(id, purchaseId, ct) ? Results.Ok(new { refunded = true }) : NotFound());
         }).RequireAuthorization();
 
         // Público: comprar, volver de Stripe, ver la compra y descargar.
@@ -576,6 +583,13 @@ public static class WorkEndpoints
         }).RequireAuthorization();
 
         // El autor ve sus estados de cuenta con cada sello (solo lectura).
+        // El autor: lo que le llegó al momento por ventas directas de sus obras en un sello (reparto al momento).
+        app.MapGet("/api/affiliates/{id:guid}/imprint-contracts/direct-shares", async (HttpContext ctx, Maalca.Application.Creator.IWorkSplitService svc, Guid id, CancellationToken ct) =>
+        {
+            if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+            return Results.Ok(await svc.ListForAuthorAsync(id, ct));
+        }).RequireAuthorization();
+
         app.MapGet("/api/affiliates/{id:guid}/imprint-contracts/royalties", async (HttpContext ctx, IRoyaltyService svc, Guid id, string? from, string? to) =>
         {
             if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();

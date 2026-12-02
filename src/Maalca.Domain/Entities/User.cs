@@ -147,6 +147,8 @@ public class Affiliate : BaseEntity
     [NotVersioned] public bool StripeConnectChargesEnabled { get; set; } = false;
     [NotVersioned] public bool StripeConnectPayoutsEnabled { get; set; } = false;
     [NotVersioned] public bool StripeConnectDetailsSubmitted { get; set; } = false;
+    // Puede recibir transferencias de la plataforma (capacidad "transfers"): reparto al momento de ventas de un sello.
+    [NotVersioned] public bool StripeConnectTransfersEnabled { get; set; } = false;
     [NotVersioned] public DateTime? StripeConnectUpdatedAt { get; set; }
 
     // ── Fase B: Branding (Description, PrimaryColor, Logo, HeroImage preexisten) ──

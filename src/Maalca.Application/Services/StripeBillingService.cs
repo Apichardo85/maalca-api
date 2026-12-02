@@ -73,10 +73,31 @@ public class StripeBillingService : IStripeBillingService
     private readonly AppDbContext _db;
     private readonly IPlanLimitService _planLimit;
 
-    public StripeBillingService(AppDbContext db, IPlanLimitService planLimit)
+    private readonly IServiceProvider _services;
+
+    public StripeBillingService(AppDbContext db, IPlanLimitService planLimit, IServiceProvider services)
     {
         _db = db;
         _planLimit = planLimit;
+        _services = services;
+    }
+
+    /// <summary>
+    /// Compras de obras con reparto al momento: el Checkout vive en la cuenta de la plataforma, así que sus avisos
+    /// (pago y reembolso) llegan a este webhook y no al de Connect. Se resuelve al usarse para no acoplar servicios.
+    /// </summary>
+    private async Task RouteWorkPurchaseAsync(Event stripeEvent)
+    {
+        var sales = (IWorkSalesService?)_services.GetService(typeof(IWorkSalesService));
+        if (sales is null) return;
+        if ((stripeEvent.Type == "checkout.session.completed" || stripeEvent.Type == "checkout.session.async_payment_succeeded")
+            && stripeEvent.Data.Object is Session s && s.PaymentStatus == "paid"
+            && s.Metadata?.GetValueOrDefault("maalca_kind") == "work_purchase")
+        {
+            await sales.ConfirmFromWebhookAsync(s.Id, s.PaymentIntentId, s.CustomerDetails?.Name, s.CustomerDetails?.Email);
+        }
+        if (stripeEvent.Type == "charge.refunded" && stripeEvent.Data.Object is Charge c && c.Refunded && !string.IsNullOrEmpty(c.PaymentIntentId))
+            await sales.RefundFromWebhookAsync(c.PaymentIntentId);
     }
 
     private static string UseApiKey()
@@ -602,6 +623,8 @@ public class StripeBillingService : IStripeBillingService
         // Idempotencia: Stripe reintenta y puede entregar el mismo evento más de una vez.
         if (await _db.StripeProcessedEvents.AnyAsync(e => e.EventId == stripeEvent.Id))
             return;
+
+        await RouteWorkPurchaseAsync(stripeEvent);
 
         switch (stripeEvent.Type)
         {

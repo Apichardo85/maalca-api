@@ -42,7 +42,18 @@ public record WorkPurchaseDto(
     string? ShipCountry = null,
     string? LuluStatus = null,
     string? TrackingUrl = null,
-    string? FulfillmentError = null);
+    string? FulfillmentError = null,
+    // Reparto al momento: "direct" | "split"; partes y estado de las transferencias.
+    string PaymentMode = "direct",
+    decimal? SplitNetUsd = null,
+    decimal? AuthorShareUsd = null,
+    decimal? ImprintShareUsd = null,
+    string? SplitStatus = null);
+
+/// <summary>Una venta directa vista por el autor: lo que le llegó a su cuenta al momento.</summary>
+public record AuthorDirectShareDto(
+    Guid PurchaseId, Guid WorkId, string WorkTitle, string Format, DateTime? PaidAt,
+    decimal Gross, decimal? Net, decimal? Percent, decimal Amount, string Status, string? Error, string ImprintName);
 
 /// <summary>Lo que la página pública necesita para mostrar "Comprar EPUB".</summary>
 public record PublicEbookSaleDto(decimal PriceUsd, string Currency);

@@ -97,6 +97,21 @@ public class StripeConnectService : IStripeConnectService
                     },
                 },
             };
+            // Autores y sellos en países donde Stripe transfiere desde EE. UU.: también reciben transferencias
+            // (reparto al momento de ventas de un sello).
+            if (WantsTransfers(affiliate) && TransfersCountry(affiliate.Country))
+            {
+                v2Options.Configuration.Recipient = new Stripe.V2.Core.AccountCreateConfigurationRecipientOptions
+                {
+                    Capabilities = new Stripe.V2.Core.AccountCreateConfigurationRecipientCapabilitiesOptions
+                    {
+                        StripeBalance = new Stripe.V2.Core.AccountCreateConfigurationRecipientCapabilitiesStripeBalanceOptions
+                        {
+                            StripeTransfers = new Stripe.V2.Core.AccountCreateConfigurationRecipientCapabilitiesStripeBalanceStripeTransfersOptions { Requested = true },
+                        },
+                    },
+                };
+            }
             var account = await client.V2.Core.Accounts.CreateAsync(v2Options);
             affiliate.StripeConnectAccountId = account.Id;
             await _db.SaveChangesAsync();
@@ -125,6 +140,15 @@ public class StripeConnectService : IStripeConnectService
         StripeConfiguration.ApiKey = Environment.GetEnvironmentVariable("STRIPE_SECRET_KEY") ?? "";
         var account = await new AccountService().GetAsync(affiliate.StripeConnectAccountId);
 
+        // Autores y sellos: pedir la capacidad de recibir transferencias (reparto al momento de ventas de un sello).
+        // Solo existe para cuentas en EE. UU., Canadá, Reino Unido, EEE y Suiza; si Stripe no la da, la venta se
+        // cobra directo como siempre.
+        if (WantsTransfers(affiliate) && account.Capabilities?.Transfers is null or "inactive" && TransfersCountry(affiliate.Country))
+        {
+            await RequestTransfersAsync(affiliate.StripeConnectAccountId);
+            account = await new AccountService().GetAsync(affiliate.StripeConnectAccountId);
+        }
+
         ApplyAccountStatus(affiliate, account);
         await _db.SaveChangesAsync();
 
@@ -133,7 +157,8 @@ public class StripeConnectService : IStripeConnectService
             ChargesEnabled: affiliate.StripeConnectChargesEnabled,
             PayoutsEnabled: affiliate.StripeConnectPayoutsEnabled,
             DetailsSubmitted: affiliate.StripeConnectDetailsSubmitted,
-            Country: affiliate.Country
+            Country: affiliate.Country,
+            TransfersEnabled: affiliate.StripeConnectTransfersEnabled
         );
     }
 
@@ -199,8 +224,49 @@ public class StripeConnectService : IStripeConnectService
         await _db.SaveChangesAsync();
     }
 
+    private static bool WantsTransfers(Domain.Entities.Affiliate a) =>
+        a.BusinessType is Domain.Enums.BusinessType.Creator or Domain.Enums.BusinessType.Publisher;
+
+    /// <summary>Países a los que Stripe transfiere desde una plataforma de EE. UU. (Connect cross-border payouts).</summary>
+    private static readonly HashSet<string> TransferCountries = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "US", "CA", "GB", "CH", "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT",
+        "LV", "LI", "LT", "LU", "MT", "NL", "NO", "PL", "PT", "RO", "SK", "SI", "ES", "SE", "IS", "GI",
+    };
+
+    private static bool TransfersCountry(string? country) => country is not null && TransferCountries.Contains(country);
+
+    private async Task RequestTransfersAsync(string accountId)
+    {
+        try
+        {
+            var client = new StripeClient(Environment.GetEnvironmentVariable("STRIPE_SECRET_KEY") ?? "");
+            await client.V2.Core.Accounts.UpdateAsync(accountId, new Stripe.V2.Core.AccountUpdateOptions
+            {
+                Configuration = new Stripe.V2.Core.AccountUpdateConfigurationOptions
+                {
+                    Recipient = new Stripe.V2.Core.AccountUpdateConfigurationRecipientOptions
+                    {
+                        Capabilities = new Stripe.V2.Core.AccountUpdateConfigurationRecipientCapabilitiesOptions
+                        {
+                            StripeBalance = new Stripe.V2.Core.AccountUpdateConfigurationRecipientCapabilitiesStripeBalanceOptions
+                            {
+                                StripeTransfers = new Stripe.V2.Core.AccountUpdateConfigurationRecipientCapabilitiesStripeBalanceStripeTransfersOptions { Requested = true },
+                            },
+                        },
+                    },
+                },
+            });
+        }
+        catch (StripeException)
+        {
+            // Cuenta v1 o país sin transferencias: se queda en cobro directo; no bloquea el estado.
+        }
+    }
+
     private static void ApplyAccountStatus(Domain.Entities.Affiliate affiliate, Account account)
     {
+        affiliate.StripeConnectTransfersEnabled = account.Capabilities?.Transfers == "active";
         affiliate.StripeConnectChargesEnabled = account.ChargesEnabled;
         affiliate.StripeConnectPayoutsEnabled = account.PayoutsEnabled;
         affiliate.StripeConnectDetailsSubmitted = account.DetailsSubmitted;

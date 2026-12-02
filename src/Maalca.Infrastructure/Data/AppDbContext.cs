@@ -77,6 +77,7 @@ public class AppDbContext : DbContext
     public DbSet<VehicleListing> VehicleListings => Set<VehicleListing>();
     public DbSet<Work> Works => Set<Work>();
     public DbSet<WorkPurchase> WorkPurchases => Set<WorkPurchase>();
+    public DbSet<WorkPurchaseSplit> WorkPurchaseSplits => Set<WorkPurchaseSplit>();
     public DbSet<WorkPrintEdition> WorkPrintEditions => Set<WorkPrintEdition>();
     public DbSet<WorkSale> WorkSales => Set<WorkSale>();
     public DbSet<RoyaltyPayment> RoyaltyPayments => Set<RoyaltyPayment>();
@@ -923,6 +924,21 @@ public class AppDbContext : DbContext
             entity.HasOne(e => e.Work).WithOne().HasForeignKey<WorkPrintEdition>(e => e.WorkId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        modelBuilder.Entity<WorkPurchaseSplit>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Party).IsRequired().HasMaxLength(10);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(10);
+            entity.Property(e => e.Amount).HasPrecision(10, 2);
+            entity.Property(e => e.Percent).HasPrecision(5, 2);
+            entity.Property(e => e.StripeTransferId).HasMaxLength(255);
+            entity.Property(e => e.Error).HasMaxLength(500);
+            entity.HasOne(e => e.Purchase).WithMany().HasForeignKey(e => e.PurchaseId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Affiliate).WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => new { e.PurchaseId, e.Party }).IsUnique();
+            entity.HasIndex(e => e.AffiliateId);
+        });
+
         modelBuilder.Entity<WorkPurchase>(entity =>
         {
             entity.HasKey(e => e.Id);
@@ -946,6 +962,10 @@ public class AppDbContext : DbContext
             entity.Property(e => e.ShippingLevel).HasMaxLength(20);
             entity.Property(e => e.ShippingUsd).HasPrecision(10, 2);
             entity.Property(e => e.PrintCostUsd).HasPrecision(10, 2);
+            entity.Property(e => e.PaymentMode).IsRequired().HasMaxLength(10).HasDefaultValue("direct");
+            entity.Property(e => e.StripeChargeId).HasMaxLength(255);
+            entity.Property(e => e.StripeFeeUsd).HasPrecision(10, 2);
+            entity.Property(e => e.SplitNetUsd).HasPrecision(10, 2);
             entity.Property(e => e.LuluPrintJobId).HasMaxLength(40);
             entity.Property(e => e.LuluStatus).HasMaxLength(30);
             entity.Property(e => e.TrackingUrl).HasMaxLength(500);

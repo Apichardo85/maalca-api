@@ -32,8 +32,11 @@ public class PrintSalesService : IPrintSalesService
     private readonly SignedIdTokens _tokens;
     private readonly ILogger<PrintSalesService> _logger;
 
-    public PrintSalesService(AppDbContext db, LuluClient lulu, IReaderMailer mailer, SignedIdTokens tokens, ILogger<PrintSalesService> logger)
+    private readonly IWorkSplitService _split;
+
+    public PrintSalesService(AppDbContext db, LuluClient lulu, IReaderMailer mailer, SignedIdTokens tokens, IWorkSplitService split, ILogger<PrintSalesService> logger)
     {
+        _split = split;
         _db = db;
         _lulu = lulu;
         _mailer = mailer;
@@ -402,8 +405,10 @@ public class PrintSalesService : IPrintSalesService
             throw new InvalidOperationException("Este libro no se puede vender a esa dirección por ahora (el precio no cubre la impresión).");
 
         var a = r.Address;
+        var plan = await _split.PlanAsync(work, seller, "print", ct);
         var purchase = new WorkPurchase
         {
+            PaymentMode = plan is null ? "direct" : "split",
             WorkId = work.Id,
             SellerAffiliateId = seller.Id,
             AuthorAffiliateId = work.AffiliateId,
@@ -460,19 +465,31 @@ public class PrintSalesService : IPrintSalesService
         {
             Mode = "payment",
             LineItems = lines,
-            PaymentIntentData = new SessionPaymentIntentDataOptions
-            {
-                // Lo que Lulu le cobra a MaalCa por este trabajo (impresión + envío + impuestos).
-                ApplicationFeeAmount = (long)Math.Ceiling(luluTotal * 100m),
-                Description = $"{title} × {qty} (impreso)",
-            },
+            PaymentIntentData = plan is null
+                ? new SessionPaymentIntentDataOptions
+                {
+                    // Lo que Lulu le cobra a MaalCa por este trabajo (impresión + envío + impuestos).
+                    ApplicationFeeAmount = (long)Math.Ceiling(luluTotal * 100m),
+                    Description = $"{title} × {qty} (impreso)",
+                }
+                // Reparto al momento: cobro en la plataforma a nombre del sello; el costo de Lulu se queda en la
+                // plataforma (no se transfiere) y el resto se reparte entre autor y sello al pagarse.
+                : new SessionPaymentIntentDataOptions
+                {
+                    OnBehalfOf = plan.ImprintAccountId,
+                    TransferGroup = purchase.Id.ToString(),
+                    Description = $"{title} × {qty} (impreso)",
+                    Metadata = new Dictionary<string, string> { ["maalca_kind"] = "work_purchase", ["work_purchase_id"] = purchase.Id.ToString() },
+                },
             SuccessUrl = r.SuccessUrl,
             CancelUrl = r.CancelUrl,
             ClientReferenceId = purchase.Id.ToString(),
             CustomerEmail = email,
             Locale = purchase.Language,
             Metadata = new Dictionary<string, string> { ["maalca_kind"] = "work_purchase", ["work_purchase_id"] = purchase.Id.ToString() },
-        }, new RequestOptions { StripeAccount = seller.StripeConnectAccountId, ApiKey = ApiKey() }, ct);
+        }, plan is null
+            ? new RequestOptions { StripeAccount = seller.StripeConnectAccountId, ApiKey = ApiKey() }
+            : new RequestOptions { ApiKey = ApiKey() }, ct);
 
         purchase.StripeCheckoutSessionId = session.Id;
         await _db.SaveChangesAsync(ct);
