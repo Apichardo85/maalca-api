@@ -369,13 +369,16 @@ public class StripeBillingService : IStripeBillingService
             throw new InvalidOperationException(AlreadySubscribedMessage);
 
         var screensOnly = IsScreensOnlyRequest(request.Plan);
+        // Exonerado: su plan no se cobra. Solo puede comprar pantallas extra (la 1.ª ya va incluida).
+        if (affiliate.IsBillingExempt && !screensOnly)
+            throw new InvalidOperationException("Este negocio está exonerado: su plan no se cobra. Solo puede contratar pantallas adicionales.");
         var plan = ParsePlan(request.Plan);
         var interval = ParseInterval(request.Interval);
         var extras = Math.Clamp(request.ExtraScreens, 0, MaxExtraScreens);
         if (screensOnly && extras < 1)
             throw new ArgumentException("Elige al menos 1 pantalla.");
         // Sin setup al comprar solo pantallas o en modo "Solo pantallas": el Kit de pantalla cubre ese trabajo.
-        var chargeSetup = !screensOnly && affiliate.SetupFeePaidAt is null && !affiliate.ScreensOnly;
+        var chargeSetup = !screensOnly && affiliate.SetupFeePaidAt is null && !affiliate.ScreensOnly && !affiliate.IsBillingExempt;
         var priceTier = await TierOfAsync(affiliate.Country);
 
         var lineItems = new List<SessionLineItemOptions>();
@@ -531,8 +534,9 @@ public class StripeBillingService : IStripeBillingService
             ExtraScreens: affiliate.ExtraScreens,
             ScreenAllowance: _planLimit.GetScreenAllowance(affiliate),
             ScreensUsed: used,
-            SetupFeeDue: affiliate.SetupFeePaidAt is null && !affiliate.ScreensOnly,
-            Prices: prices);
+            SetupFeeDue: affiliate.SetupFeePaidAt is null && !affiliate.ScreensOnly && !affiliate.IsBillingExempt,
+            Prices: prices,
+            ExemptReason: affiliate.BillingExemptReason?.ToString());
     }
 
     public async Task<BillingSummaryDto> UpdateExtraScreensAsync(Guid affiliateId, int extraScreens)
@@ -730,6 +734,14 @@ public class StripeBillingService : IStripeBillingService
                 affiliate.BillingInterval ??= item.Price?.Recurring?.Interval;
             }
         }
+        // Exonerado (ver BillingExemptReason): su suscripción es solo de pantallas extra y su plan no sale de
+        // Stripe, así que el plan y su estado no se tocan; solo las pantallas siguen a la suscripción.
+        if (affiliate.IsBillingExempt && !hasPlanItem)
+        {
+            affiliate.ExtraScreens = subscription.Status is "canceled" or "unpaid" or "incomplete_expired" ? 0 : extras;
+            return;
+        }
+
         // Suscripción solo de pantallas: sin item de plan el negocio queda en Starter.
         if (!hasPlanItem && extras > 0)
             affiliate.Plan = Plan.Free;
@@ -754,6 +766,15 @@ public class StripeBillingService : IStripeBillingService
         if (affiliate is null) return;
         if (!string.IsNullOrEmpty(affiliate.StripeSubscriptionId) && affiliate.StripeSubscriptionId != subscription.Id)
             return; // se canceló una vieja; la actual sigue
+
+        // Exonerado: se canceló su suscripción de pantallas extra, no su plan (que no se cobra).
+        if (affiliate.IsBillingExempt)
+        {
+            affiliate.ExtraScreens = 0;
+            affiliate.BillingInterval = null;
+            affiliate.StripeSubscriptionId = null;
+            return;
+        }
 
         affiliate.Plan = Plan.Free;
         affiliate.PlanStatus = PlanStatus.Canceled;

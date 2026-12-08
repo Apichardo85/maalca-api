@@ -186,6 +186,14 @@ public class Affiliate : BaseEntity
 
     // Cotizador de /ops: cliente corporativo (soporte + mínimo) y número de locales (el 1.º va en la base).
     public bool IsCorporate { get; set; } = false;
+
+    // Exoneración de cobro (ver BillingExemptReason). Con motivo: no se cobra el plan ni el setup, la prueba
+    // no aplica y 1 pantalla va incluida. El plan que tenga asignado es el que usa. Solo lo cambia el admin.
+    public BillingExemptReason? BillingExemptReason { get; set; }
+    public DateTime? BillingExemptAt { get; set; }
+    public string? BillingExemptNote { get; set; }
+
+    public bool IsBillingExempt => BillingExemptReason.HasValue;
     public int Locations { get; set; } = 1;
 
     // Fase 9 Etapa A — cada cuántos slides de menú se inserta un comercial en el Menu Board

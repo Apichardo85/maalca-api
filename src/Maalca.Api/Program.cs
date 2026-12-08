@@ -86,6 +86,7 @@ builder.Services.AddScoped<Maalca.Application.Common.Interfaces.IQueueRealtimeNo
 builder.Services.AddScoped<IMetricsService, MetricsService>();
 builder.Services.AddScoped<ILeadService, LeadService>();
 builder.Services.AddScoped<IAffiliateMapService, AffiliateMapService>();
+builder.Services.AddScoped<IBillingExemptNotifier, BillingExemptNotifier>();
 builder.Services.AddScoped<IPlatformAdminService, PlatformAdminService>();
 builder.Services.AddScoped<IPublicCatalogService, PublicCatalogService>();
 builder.Services.AddScoped<IOnboardingService, OnboardingService>();
@@ -584,6 +585,49 @@ app.MapPatch("/api/ops/affiliates/{affiliateId:guid}/modules-cortesia", async (
         return Results.Ok(await opsService.SetAffiliateCortesiaAsync(affiliateId, request.Modules));
     }
     catch (InvalidOperationException ex)
+    {
+        return Results.NotFound(new { error = new { code = "NOT_FOUND", message = ex.Message } });
+    }
+});
+
+// Exoneración de cobro (ver BillingExemptReason). Acción financiera: solo Owner, como cambiar el plan.
+app.MapPut("/api/ops/affiliates/{affiliateId:guid}/billing-exempt", async (
+    HttpContext ctx, IPlatformAdminService opsService, Guid affiliateId, SetBillingExemptRequest request) =>
+{
+    if (ctx.User.FindFirst("platform_admin")?.Value != "true")
+        return Results.Forbid();
+    if (ctx.User.FindFirst("platform_role")?.Value != nameof(PlatformAdminRole.Owner))
+        return Results.Forbid();
+    try
+    {
+        return Results.Ok(await opsService.SetBillingExemptAsync(affiliateId, request.Reason, request.Plan, request.Note));
+    }
+    catch (KeyNotFoundException ex)
+    {
+        return Results.NotFound(new { error = new { code = "NOT_FOUND", message = ex.Message } });
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.BadRequest(new { error = new { code = "INVALID_INPUT", message = ex.Message } });
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.Conflict(new { error = new { code = "HAS_SUBSCRIPTION", message = ex.Message } });
+    }
+});
+
+app.MapDelete("/api/ops/affiliates/{affiliateId:guid}/billing-exempt", async (
+    HttpContext ctx, IPlatformAdminService opsService, Guid affiliateId) =>
+{
+    if (ctx.User.FindFirst("platform_admin")?.Value != "true")
+        return Results.Forbid();
+    if (ctx.User.FindFirst("platform_role")?.Value != nameof(PlatformAdminRole.Owner))
+        return Results.Forbid();
+    try
+    {
+        return Results.Ok(await opsService.ClearBillingExemptAsync(affiliateId));
+    }
+    catch (KeyNotFoundException ex)
     {
         return Results.NotFound(new { error = new { code = "NOT_FOUND", message = ex.Message } });
     }

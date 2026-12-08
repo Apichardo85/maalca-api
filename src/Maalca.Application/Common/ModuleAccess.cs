@@ -132,6 +132,8 @@ public static class ModuleAccess
     /// </summary>
     public static int GetIncludedScreens(Affiliate a)
     {
+        // Un negocio exonerado tiene 1 pantalla incluida, igual que una cortesía; la 2.ª en adelante se paga.
+        if (a.IsBillingExempt) return 1;
         var courtesy = ParseCourtesy(a.ModulosCortesia);
         return courtesy.Contains(CourtesyAll) || courtesy.Contains(BoardToken, StringComparer.OrdinalIgnoreCase) ? 1 : 0;
     }

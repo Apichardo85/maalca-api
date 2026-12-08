@@ -19,14 +19,17 @@ public class PlatformAdminService : IPlatformAdminService
     // Cuánto dura un grant de impersonation antes de expirar solo — ver UserAffiliateMap.IsImpersonation.
     private static readonly TimeSpan ImpersonationDuration = TimeSpan.FromHours(2);
 
+    private readonly IBillingExemptNotifier _exemptNotifier;
+
     public PlatformAdminService(AppDbContext context, IPlanLimitService planLimit, IAuditLogService audit,
-        IStripeBillingService billing, IAffiliateAddOnService addOns)
+        IStripeBillingService billing, IAffiliateAddOnService addOns, IBillingExemptNotifier exemptNotifier)
     {
         _context = context;
         _planLimit = planLimit;
         _audit = audit;
         _billing = billing;
         _addOns = addOns;
+        _exemptNotifier = exemptNotifier;
     }
 
     public async Task<bool> IsPlatformAdminAsync(string supabaseUserId, string email)
@@ -60,7 +63,7 @@ public class PlatformAdminService : IPlatformAdminService
     public async Task<PlatformOpsOverviewDto> GetOverviewAsync()
     {
         var affiliates = await _context.Affiliates
-            .Select(a => new { a.Plan, a.Published, a.CreatedAt, a.StripeSubscriptionId })
+            .Select(a => new { a.Plan, a.Published, a.CreatedAt, a.StripeSubscriptionId, a.BillingExemptReason })
             .ToListAsync();
 
         var entrepreneur = affiliates.Count(a => a.Plan == Plan.Entrepreneur);
@@ -83,11 +86,24 @@ public class PlatformAdminService : IPlatformAdminService
         else
         {
             var settings = await _context.PricingSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == 1) ?? new PricingSettings();
-            plansMrr = entrepreneur * settings.GrowthUsd + enterprise * settings.ProfessionalUsd;
-            paying = entrepreneur + enterprise;
+            // Los exonerados no pagan: fuera del estimado.
+            var payingEntrepreneur = affiliates.Count(a => a.Plan == Plan.Entrepreneur && !a.BillingExemptReason.HasValue);
+            var payingEnterprise = affiliates.Count(a => a.Plan == Plan.Enterprise && !a.BillingExemptReason.HasValue);
+            plansMrr = payingEntrepreneur * settings.GrowthUsd + payingEnterprise * settings.ProfessionalUsd;
+            paying = payingEntrepreneur + payingEnterprise;
             source = "estimate";
         }
         var addOnsMrr = await _addOns.ActiveMonthlyTotalAsync();
+
+        // Regalado: el plan de cada exonerado a precio de lista. Es valor que se da, no dinero que entra o sale.
+        var exempt = affiliates.Where(a => a.BillingExemptReason.HasValue).ToList();
+        var pricing = await _context.PricingSettings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == 1) ?? new PricingSettings();
+        var giftedMrr = exempt.Sum(a => a.Plan switch
+        {
+            Plan.Enterprise => pricing.ProfessionalUsd,
+            Plan.Entrepreneur => pricing.GrowthUsd,
+            _ => 0m,
+        });
 
         return new PlatformOpsOverviewDto(
             TotalAffiliates: affiliates.Count,
@@ -98,6 +114,8 @@ public class PlatformAdminService : IPlatformAdminService
             PublishedCount: affiliates.Count(a => a.Published),
             MrrPlansUsd: plansMrr,
             MrrAddOnsUsd: addOnsMrr,
+            GiftedMrrUsd: giftedMrr,
+            GiftedCount: exempt.Count,
             MrrSource: source,
             PayingSubscriptions: paying);
     }
@@ -161,7 +179,8 @@ public class PlatformAdminService : IPlatformAdminService
                 a.Published, a.IsActive, a.CreatedAt, orders30d, a.StripeConnectChargesEnabled, alerts, a.LogoUrl,
                 ModuleAccess.ComputeActive(a, rules).ToList(), a.ScreensOnly,
                 ModuleAccess.ParseCourtesy(a.ModulosCortesia).ToList(), ModuleAccess.PublicTierName(ModuleAccess.GetEffectiveTier(a)),
-            ModuleCatalog.FilterActive(a.ModulosActivos, a.BusinessType.ToString()).ToList(), a.IsFeatured));
+            ModuleCatalog.FilterActive(a.ModulosActivos, a.BusinessType.ToString()).ToList(), a.IsFeatured,
+                a.BillingExemptReason?.ToString(), a.BillingExemptNote, a.BillingExemptAt));
         }
         return result;
     }
@@ -199,7 +218,8 @@ public class PlatformAdminService : IPlatformAdminService
             affiliate.CreatedAt, orders30d, affiliate.StripeConnectChargesEnabled, alerts, affiliate.LogoUrl,
             (await ModuleAccess.GetActiveModulesAsync(_context, affiliate)).ToList(), affiliate.ScreensOnly,
             ModuleAccess.ParseCourtesy(affiliate.ModulosCortesia).ToList(), ModuleAccess.PublicTierName(ModuleAccess.GetEffectiveTier(affiliate)),
-            ModuleCatalog.FilterActive(affiliate.ModulosActivos, affiliate.BusinessType.ToString()).ToList(), affiliate.IsFeatured);
+            ModuleCatalog.FilterActive(affiliate.ModulosActivos, affiliate.BusinessType.ToString()).ToList(), affiliate.IsFeatured,
+            affiliate.BillingExemptReason?.ToString(), affiliate.BillingExemptNote, affiliate.BillingExemptAt);
     }
 
     /// <summary>
@@ -213,6 +233,9 @@ public class PlatformAdminService : IPlatformAdminService
 
         if (!Enum.TryParse<Plan>(plan, ignoreCase: true, out var parsedPlan))
             throw new InvalidOperationException($"Tier inválido: '{plan}'.");
+        // Exonerado: puede pasar entre Growth y Professional, pero a Starter no; para eso se quita la exoneración.
+        if (affiliate.IsBillingExempt && parsedPlan == Plan.Free)
+            throw new InvalidOperationException("Este negocio está exonerado. Quita la exoneración para pasarlo a Starter.");
 
         affiliate.Plan = parsedPlan;
         affiliate.UpdatedAt = DateTime.UtcNow;
@@ -240,7 +263,8 @@ public class PlatformAdminService : IPlatformAdminService
             affiliate.CreatedAt, orders30d, affiliate.StripeConnectChargesEnabled, alerts, affiliate.LogoUrl,
             (await ModuleAccess.GetActiveModulesAsync(_context, affiliate)).ToList(), affiliate.ScreensOnly,
             ModuleAccess.ParseCourtesy(affiliate.ModulosCortesia).ToList(), ModuleAccess.PublicTierName(ModuleAccess.GetEffectiveTier(affiliate)),
-            ModuleCatalog.FilterActive(affiliate.ModulosActivos, affiliate.BusinessType.ToString()).ToList(), affiliate.IsFeatured);
+            ModuleCatalog.FilterActive(affiliate.ModulosActivos, affiliate.BusinessType.ToString()).ToList(), affiliate.IsFeatured,
+            affiliate.BillingExemptReason?.ToString(), affiliate.BillingExemptNote, affiliate.BillingExemptAt);
     }
 
     /// <summary>
@@ -419,7 +443,8 @@ public class PlatformAdminService : IPlatformAdminService
             affiliate.CreatedAt, orders30d, affiliate.StripeConnectChargesEnabled, alerts, affiliate.LogoUrl,
             (await ModuleAccess.GetActiveModulesAsync(_context, affiliate)).ToList(), affiliate.ScreensOnly,
             ModuleAccess.ParseCourtesy(affiliate.ModulosCortesia).ToList(), ModuleAccess.PublicTierName(ModuleAccess.GetEffectiveTier(affiliate)),
-            ModuleCatalog.FilterActive(affiliate.ModulosActivos, affiliate.BusinessType.ToString()).ToList(), affiliate.IsFeatured);
+            ModuleCatalog.FilterActive(affiliate.ModulosActivos, affiliate.BusinessType.ToString()).ToList(), affiliate.IsFeatured,
+            affiliate.BillingExemptReason?.ToString(), affiliate.BillingExemptNote, affiliate.BillingExemptAt);
     }
 
     /// <summary>
@@ -465,7 +490,8 @@ public class PlatformAdminService : IPlatformAdminService
             affiliate.CreatedAt, orders30d, affiliate.StripeConnectChargesEnabled, alerts, affiliate.LogoUrl,
             (await ModuleAccess.GetActiveModulesAsync(_context, affiliate)).ToList(), affiliate.ScreensOnly,
             ModuleAccess.ParseCourtesy(affiliate.ModulosCortesia).ToList(), ModuleAccess.PublicTierName(ModuleAccess.GetEffectiveTier(affiliate)),
-            ModuleCatalog.FilterActive(affiliate.ModulosActivos, affiliate.BusinessType.ToString()).ToList(), affiliate.IsFeatured);
+            ModuleCatalog.FilterActive(affiliate.ModulosActivos, affiliate.BusinessType.ToString()).ToList(), affiliate.IsFeatured,
+            affiliate.BillingExemptReason?.ToString(), affiliate.BillingExemptNote, affiliate.BillingExemptAt);
     }
 
     /// <summary>
@@ -526,6 +552,68 @@ public class PlatformAdminService : IPlatformAdminService
         await _context.SaveChangesAsync();
 
         // Mismo resumen que devuelven los demás cambios de /ops (alertas, pedidos, módulos).
+        return await SetAffiliateStatusAsync(affiliateId, null, null);
+    }
+
+    /// <summary>
+    /// Exonera el cobro de un negocio (ver BillingExemptReason). Usa el plan que elige el admin (Growth o
+    /// Professional), no se le cobra el plan ni el setup, la prueba no aplica y 1 pantalla va incluida. Si ya paga
+    /// por Stripe, hay que cancelar esa suscripción primero: exonerar no la cancela.
+    /// </summary>
+    public async Task<PlatformAffiliateSummaryDto> SetBillingExemptAsync(Guid affiliateId, string reason, string plan, string? note)
+    {
+        var affiliate = await _context.Affiliates.FindAsync(affiliateId)
+            ?? throw new KeyNotFoundException("Ese negocio no existe.");
+
+        if (!Enum.TryParse<BillingExemptReason>(reason, ignoreCase: true, out var parsedReason))
+            throw new ArgumentException("Motivo inválido: usa Community o Courtesy.");
+        var parsedPlan = plan?.Trim().ToLowerInvariant() switch
+        {
+            "entrepreneur" or "growth" => Plan.Entrepreneur,
+            "enterprise" or "professional" => Plan.Enterprise,
+            _ => throw new ArgumentException("Elige el plan que tendrá: Growth o Professional."),
+        };
+        var wasExempt = affiliate.IsBillingExempt;
+        // Si paga un plan por Stripe, exonerar no cancela ese cobro: hay que cancelarlo primero. Una suscripción
+        // solo de pantallas (deja Plan = Free) sí puede quedarse: las pantallas extra se siguen cobrando.
+        if (!wasExempt && !string.IsNullOrEmpty(affiliate.StripeSubscriptionId)
+            && affiliate.Plan != Plan.Free
+            && affiliate.PlanStatus is PlanStatus.Active or PlanStatus.PastDue)
+            throw new InvalidOperationException("Este negocio paga su plan por Stripe. Cancela primero esa suscripción y luego exonéralo.");
+
+        affiliate.BillingExemptReason = parsedReason;
+        affiliate.BillingExemptNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim()[..Math.Min(note.Trim().Length, 300)];
+        affiliate.BillingExemptAt ??= DateTime.UtcNow;
+        affiliate.Plan = parsedPlan;
+        affiliate.PlanStatus = PlanStatus.Active;
+        affiliate.TrialOverrideEndsAt = null;
+        affiliate.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+
+        if (!wasExempt)
+            await _exemptNotifier.NotifyExemptedAsync(affiliate);
+
+        return await SetAffiliateStatusAsync(affiliateId, null, null);
+    }
+
+    /// <summary>Quita la exoneración: vuelve a Starter con 30 días de prueba desde hoy (no queda vencido de golpe).</summary>
+    public async Task<PlatformAffiliateSummaryDto> ClearBillingExemptAsync(Guid affiliateId)
+    {
+        var affiliate = await _context.Affiliates.FindAsync(affiliateId)
+            ?? throw new KeyNotFoundException("Ese negocio no existe.");
+        if (!affiliate.IsBillingExempt)
+            return await SetAffiliateStatusAsync(affiliateId, null, null);
+
+        affiliate.BillingExemptReason = null;
+        affiliate.BillingExemptNote = null;
+        affiliate.BillingExemptAt = null;
+        // Mientras estuvo exonerado su suscripción, si tiene, es solo de pantallas: el plan vuelve a Starter con
+        // 30 días de prueba desde hoy, para que no quede vencido de golpe.
+        affiliate.Plan = Plan.Free;
+        affiliate.PlanStatus = PlanStatus.Active;
+        affiliate.TrialOverrideEndsAt = DateTime.UtcNow.AddDays(ModuleAccess.TrialDays);
+        affiliate.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
         return await SetAffiliateStatusAsync(affiliateId, null, null);
     }
 

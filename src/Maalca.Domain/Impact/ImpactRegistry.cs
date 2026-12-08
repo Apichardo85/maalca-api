@@ -63,7 +63,7 @@ public static class ImpactRegistry
                     R(Rd, "El nombre del negocio sale en correos, facturas, Google y material impreso.", "The business name appears in emails, invoices, Google and printed material.", Public, Receipts, Seo, Qr, Tv, Ai)),
                 (new[] { "Slug" },
                     R(Rd, "Cambia la dirección web: rompe los QR impresos y los enlaces ya compartidos.", "Changes the web address: breaks printed QR codes and links already shared.", Public, Qr, Seo)),
-                (new[] { "Plan", "PlanStatus", "IsActive", "Published", "TrialOverrideEndsAt", "PlanStartedAt", "BillingInterval", "SetupFeePaidAt", "ExtraScreens", "IsCorporate", "Locations", "IsFeatured", "ScreensOnly", "OperatorType" },
+                (new[] { "Plan", "PlanStatus", "IsActive", "Published", "TrialOverrideEndsAt", "PlanStartedAt", "BillingInterval", "SetupFeePaidAt", "ExtraScreens", "IsCorporate", "Locations", "IsFeatured", "ScreensOnly", "OperatorType", "BillingExemptReason", "BillingExemptAt", "BillingExemptNote" },
                     R(Rd, "Toca lo que el negocio paga o si está visible. Solo el admin.", "Touches what the business pays or whether it is live. Admin only.", Billing, Public, Modules)),
                 (new[] { "ModulosActivos", "ModulosCortesia", "Modules", "Features", "BusinessType" },
                     R(Rd, "Prende o apaga módulos: cambia lo que el negocio puede usar.", "Turns modules on or off: changes what the business can use.", Modules, Panel, Public)),

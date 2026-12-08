@@ -11,7 +11,10 @@ public record PlatformOpsOverviewDto(
     decimal MrrAddOnsUsd,
     // "stripe" = cobrado real; "estimate" = Stripe no respondió, plan × lista vigente.
     string MrrSource,
-    int PayingSubscriptions);
+    int PayingSubscriptions,
+    // Lo que MaalCa regala: plan de cada negocio exonerado a precio de lista (PricingSettings). No suma ni resta al MRR.
+    decimal GiftedMrrUsd = 0m,
+    int GiftedCount = 0);
 
 public record PlatformAffiliateSummaryDto(
     Guid Id,
@@ -40,7 +43,15 @@ public record PlatformAffiliateSummaryDto(
     // Lo que ops tiene prendido (sin el filtro del plan). ModulosActivos = lo que el negocio VE.
     List<string>? ModulosSeleccionados = null,
     /// Destacado en /casos (maalca.com/casos). Lo cura MaalCa desde /ops, no el afiliado.
-    bool IsFeatured = false);
+    bool IsFeatured = false,
+    /// Exoneración de cobro: "Community" | "Courtesy" | null. Ver BillingExemptReason.
+    string? BillingExemptReason = null,
+    string? BillingExemptNote = null,
+    DateTime? BillingExemptAt = null);
+
+/// <summary>Exonerar el cobro de un negocio desde /ops. Reason: "Community" | "Courtesy". Plan: el que usa mientras
+/// esté exonerado ("Entrepreneur" = Growth, "Enterprise" = Professional); no puede ser Free.</summary>
+public record SetBillingExemptRequest(string Reason, string Plan, string? Note);
 
 /// <summary>Módulos que MaalCa regala por encima del plan (vacío = ninguno; ["*"] = todo lo prendido).</summary>
 public record SetAffiliateCortesiaRequest(List<string> Modules);

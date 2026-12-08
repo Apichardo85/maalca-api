@@ -33,7 +33,8 @@ public record BillingSummaryDto(
     int ScreenAllowance,
     int ScreensUsed,
     bool SetupFeeDue,
-    IReadOnlyList<BillingPriceDto> Prices
+    IReadOnlyList<BillingPriceDto> Prices,
+    string? ExemptReason = null // "Community" | "Courtesy" | null — exonerado: el plan no se cobra (ver BillingExemptReason)
 );
 
 public record CheckoutSessionResponseDto(string Url);

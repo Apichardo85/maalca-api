@@ -736,6 +736,14 @@ public class AppDbContext : DbContext
             entity.HasIndex(e => e.AffiliateId);
         });
 
+        // Exoneración de cobro -- ver BillingExemptReason. Motivo como texto, igual que los Status.
+        modelBuilder.Entity<Affiliate>(entity =>
+        {
+            entity.Property(a => a.BillingExemptReason).HasConversion<string>().HasMaxLength(20);
+            entity.Property(a => a.BillingExemptNote).HasMaxLength(300);
+            entity.Ignore(a => a.IsBillingExempt);
+        });
+
         modelBuilder.Entity<Affiliate>()
             .HasOne(a => a.DonationExternalCheckout)
             .WithMany()
