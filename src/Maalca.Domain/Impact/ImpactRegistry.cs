@@ -101,6 +101,11 @@ public static class ImpactRegistry
         ["Causa"] = new(R(G, null, null, Public), F(
             (new[] { "CurrentAmount", "GoalAmount" }, R(Y, "Montos que el negocio reporta públicamente: confirma con el cliente.", "Amounts the business reports publicly: confirm with the customer.", Public)))),
         ["CommunityProgram"] = new(R(G, null, null, Public, Booking), F()),
+        // Cobro externo (Zeffy, etc.): decide a dónde va el dinero de las donaciones. El destino lo cambia solo
+        // el admin; cómo se muestra es cosmético.
+        ["ExternalCheckout"] = new(
+            R(Rd, "Cambia a dónde va el dinero de las donaciones: solo el admin, con el link confirmado por el cliente.", "Changes where donation money goes: admin only, with the link confirmed by the customer.", Public, Orders),
+            F((new[] { "DisplayMode", "ProgressSource" }, R(G, null, null, Public)))),
     };
 
     /// <summary>Regla que aplica a un campo (o la general de la entidad si field es null o no tiene propia).</summary>
