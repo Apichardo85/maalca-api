@@ -67,6 +67,7 @@ public class AppDbContext : DbContext
     public DbSet<Proposal> Proposals => Set<Proposal>();
     public DbSet<Activity> Activities => Set<Activity>();
     public DbSet<Causa> Causas => Set<Causa>();
+    public DbSet<ExternalCheckout> ExternalCheckouts => Set<ExternalCheckout>();
     public DbSet<OwnerNotification> OwnerNotifications => Set<OwnerNotification>();
     public DbSet<EmailEvent> EmailEvents => Set<EmailEvent>();
     public DbSet<CommunitySignup> CommunitySignups => Set<CommunitySignup>();
@@ -715,6 +716,31 @@ public class AppDbContext : DbContext
                   .OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(e => new { e.AffiliateId, e.StartsAt });
         });
+
+        // Cobro externo (Zeffy, etc.) -- ver ExternalCheckout.cs. Enums como texto, igual que los
+        // Status del resto de la base. Dos relaciones con Affiliate: la de propiedad (cascade) y la
+        // FK opcional del botón de donar (SetNull, borrar el cobro devuelve el botón a la cadena normal).
+        modelBuilder.Entity<ExternalCheckout>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Provider).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(e => e.FormType).IsRequired().HasMaxLength(40);
+            entity.Property(e => e.CampaignSlug).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.Locale).HasMaxLength(10);
+            entity.Property(e => e.DisplayMode).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(e => e.ProgressSource).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.HasOne(e => e.Affiliate)
+                  .WithMany()
+                  .HasForeignKey(e => e.AffiliateId)
+                  .OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => e.AffiliateId);
+        });
+
+        modelBuilder.Entity<Affiliate>()
+            .HasOne(a => a.DonationExternalCheckout)
+            .WithMany()
+            .HasForeignKey(a => a.DonationExternalCheckoutId)
+            .OnDelete(DeleteBehavior.SetNull);
 
         // Causa -- movido de columna JSON en Affiliate a tabla propia (backlog 2026-09-25,
         // migracion MoveCausasToTable), ver comentario en Causa.cs.

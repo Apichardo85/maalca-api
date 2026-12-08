@@ -93,6 +93,11 @@ public class Affiliate : BaseEntity
     // ver CommunityImpactDto.
     public string? CommunityImpact { get; set; }
 
+    // Comunidad — cobro externo del botón de donar (Zeffy, etc.). Null = la cadena de siempre
+    // (Stripe Connect → WhatsApp → "próximamente"). Ver ExternalCheckout.cs.
+    public Guid? DonationExternalCheckoutId { get; set; }
+    public ExternalCheckout? DonationExternalCheckout { get; set; }
+
     // IANA timezone id (e.g. "America/New_York"), set explicitly per affiliate — never inferred.
     public string? Timezone { get; set; }
 
