@@ -111,7 +111,9 @@ public class ServiceLogService : IServiceLogService
                 {
                     AffiliateId = affiliateId, GroupId = group.Id, Name = c.Name.Trim(), NameEn = Clean(c.NameEn), SortOrder = order++,
                 };
-                group.Categories.Add(added);
+                // DbSet.Add explícito: BaseEntity trae el Id ya asignado, y una entidad con llave que se cuelga de la
+                // colección de un padre ya rastreado EF la toma por existente (UPDATE de 0 filas → concurrencia).
+                _db.ServiceCategories.Add(added);
             }
         }
 
@@ -325,10 +327,14 @@ public class ServiceLogService : IServiceLogService
             var existing = session.Counts.FirstOrDefault(x => x.CategoryId == c.CategoryId);
             if (existing is null)
             {
-                session.Counts.Add(new ServiceCount
+                // DbSet.Add explícito, no session.Counts.Add: el Id viene asignado por BaseEntity y EF tomaría el conteo
+                // nuevo por uno existente (UPDATE de 0 filas → DbUpdateConcurrencyException). Ver UpdateGroupAsync.
+                var created = new ServiceCount
                 {
                     SessionId = session.Id, CategoryId = c.CategoryId, Count = c.Count, Repeats = repeats, ClientUpdatedAt = clientTime,
-                });
+                };
+                _db.ServiceCounts.Add(created);
+                session.Counts.Add(created);
             }
             else if (clientTime > existing.ClientUpdatedAt)
             {
