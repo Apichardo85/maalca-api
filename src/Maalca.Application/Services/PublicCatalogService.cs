@@ -307,7 +307,27 @@ public class PublicCatalogService : IPublicCatalogService
             (await ModuleAccess.GetActiveModulesAsync(_db, a))
                 .Contains("orders", StringComparer.OrdinalIgnoreCase),
             JsonObjectField.Parse<DailyMenuDto>(a.DailyMenu),
-            a.StoreLayout == "marketplace" ? "marketplace" : "boutique");
+            a.StoreLayout == "marketplace" ? "marketplace" : "boutique",
+            ParseCoverDisplay(a.Settings));
+    }
+
+    // "coverDisplay": "band" | "overlay". Cualquier otra cosa = null (cada plantilla decide su default).
+    public static string? ParseCoverDisplay(string? settingsJson)
+    {
+        if (string.IsNullOrWhiteSpace(settingsJson)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(settingsJson);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("coverDisplay", out var v)
+                && v.ValueKind == JsonValueKind.String)
+            {
+                var c = v.GetString()?.Trim().ToLowerInvariant();
+                return c is "band" or "overlay" ? c : null;
+            }
+        }
+        catch (JsonException) { }
+        return null;
     }
 
     // Affiliate.Settings es un JSON libre ("{}" por defecto). Solo se lee "defaultTheme": "dark" | "light".

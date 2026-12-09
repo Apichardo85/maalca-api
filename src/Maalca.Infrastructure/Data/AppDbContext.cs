@@ -67,6 +67,11 @@ public class AppDbContext : DbContext
     public DbSet<Proposal> Proposals => Set<Proposal>();
     public DbSet<Activity> Activities => Set<Activity>();
     public DbSet<Causa> Causas => Set<Causa>();
+    public DbSet<ServiceCategoryGroup> ServiceCategoryGroups => Set<ServiceCategoryGroup>();
+    public DbSet<ServiceCategory> ServiceCategories => Set<ServiceCategory>();
+    public DbSet<ServiceType> ServiceTypes => Set<ServiceType>();
+    public DbSet<ServiceSession> ServiceSessions => Set<ServiceSession>();
+    public DbSet<ServiceCount> ServiceCounts => Set<ServiceCount>();
     public DbSet<ExternalCheckout> ExternalCheckouts => Set<ExternalCheckout>();
     public DbSet<OwnerNotification> OwnerNotifications => Set<OwnerNotification>();
     public DbSet<EmailEvent> EmailEvents => Set<EmailEvent>();
@@ -752,6 +757,55 @@ public class AppDbContext : DbContext
 
         // Causa -- movido de columna JSON en Affiliate a tabla propia (backlog 2026-09-25,
         // migracion MoveCausasToTable), ver comentario en Causa.cs.
+        // ── Registro de servicios (ver ServiceLog.cs) ──
+        modelBuilder.Entity<ServiceCategoryGroup>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(80);
+            entity.Property(e => e.NameEn).HasMaxLength(80);
+            entity.HasOne(e => e.Affiliate).WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.AffiliateId, e.SortOrder });
+        });
+        modelBuilder.Entity<ServiceCategory>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(80);
+            entity.Property(e => e.NameEn).HasMaxLength(80);
+            entity.HasOne(e => e.Group).WithMany(g => g.Categories).HasForeignKey(e => e.GroupId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.GroupId, e.SortOrder });
+        });
+        modelBuilder.Entity<ServiceType>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(120);
+            entity.Property(e => e.NameEn).HasMaxLength(120);
+            entity.Property(e => e.Unit).IsRequired().HasMaxLength(20);
+            entity.HasOne(e => e.Affiliate).WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            // Borrar un grupo o un programa no borra el servicio ni su historial: queda sin categorías / sin programa.
+            entity.HasOne(e => e.CategoryGroup).WithMany().HasForeignKey(e => e.CategoryGroupId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.CommunityProgram).WithMany().HasForeignKey(e => e.CommunityProgramId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => new { e.AffiliateId, e.SortOrder });
+        });
+        modelBuilder.Entity<ServiceSession>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Notes).HasMaxLength(500);
+            entity.HasOne(e => e.ServiceType).WithMany().HasForeignKey(e => e.ServiceTypeId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.OpenedBy).WithMany().HasForeignKey(e => e.OpenedByMapId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => new { e.AffiliateId, e.ServiceDate });
+            // Una sola sesión por servicio y día: abrir dos veces devuelve la misma.
+            entity.HasIndex(e => new { e.ServiceTypeId, e.ServiceDate }).IsUnique();
+        });
+        modelBuilder.Entity<ServiceCount>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasOne(e => e.Session).WithMany(s => s.Counts).HasForeignKey(e => e.SessionId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Category).WithMany().HasForeignKey(e => e.CategoryId).OnDelete(DeleteBehavior.Restrict);
+            // Postgres no trata NULL como igual en un índice único: dos índices parciales cubren ambos casos.
+            entity.HasIndex(e => new { e.SessionId, e.CategoryId }).IsUnique().HasFilter("\"CategoryId\" IS NOT NULL");
+            entity.HasIndex(e => e.SessionId).IsUnique().HasFilter("\"CategoryId\" IS NULL").HasDatabaseName("IX_ServiceCounts_SessionId_Total");
+        });
+
         modelBuilder.Entity<Causa>(entity =>
         {
             entity.HasKey(e => e.Id);

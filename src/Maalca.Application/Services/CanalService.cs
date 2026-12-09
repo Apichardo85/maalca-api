@@ -17,7 +17,7 @@ public class CanalService : ICanalService
 
     private static readonly HashSet<CanalTipo> EnlaceTipos = new()
     {
-        CanalTipo.Facebook, CanalTipo.Instagram, CanalTipo.TikTok,
+        CanalTipo.Facebook, CanalTipo.Instagram, CanalTipo.TikTok, CanalTipo.LinkedIn,
         CanalTipo.DoorDash, CanalTipo.UberEats, CanalTipo.Grubhub
     };
 
@@ -43,6 +43,11 @@ public class CanalService : ICanalService
 
     private static readonly Regex TikTokRegex = new(
         @"^(?:https?:\/\/)?(?:www\.)?tiktok\.com\/@([A-Za-z0-9_.]+)\/?(?:\?.*)?$",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    // Perfil (/in/) o página de organización (/company/, /school/, /showcase/): una nonprofit suele tener página.
+    private static readonly Regex LinkedInRegex = new(
+        @"^(?:https?:\/\/)?(?:[a-z]{2,3}\.)?(?:www\.)?linkedin\.com\/(in|company|school|showcase)\/([A-Za-z0-9_\-%]+)\/?(?:\?.*)?$",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private readonly AppDbContext _db;
@@ -163,6 +168,7 @@ public class CanalService : ICanalService
         CanalTipo.Facebook => BuildFacebookLink(valorCrudo),
         CanalTipo.Instagram => BuildInstagramLink(valorCrudo),
         CanalTipo.TikTok => BuildTikTokLink(valorCrudo),
+        CanalTipo.LinkedIn => BuildLinkedInLink(valorCrudo),
         CanalTipo.DoorDash or CanalTipo.UberEats or CanalTipo.Grubhub => BuildDeliveryLink(tipo, valorCrudo),
         _ => throw new ArgumentException($"Cannot generate link for Tipo {tipo} in this phase.")
     };
@@ -213,6 +219,14 @@ public class CanalService : ICanalService
         if (!match.Success)
             throw new ArgumentException("Ese no parece un link de TikTok válido.");
         return $"https://tiktok.com/@{match.Groups[1].Value}";
+    }
+
+    private static string BuildLinkedInLink(string raw)
+    {
+        var match = LinkedInRegex.Match(raw.Trim());
+        if (!match.Success)
+            throw new ArgumentException("Ese no parece un link de LinkedIn válido (perfil /in/ o página /company/).");
+        return $"https://www.linkedin.com/{match.Groups[1].Value.ToLowerInvariant()}/{match.Groups[2].Value}";
     }
 
     private static string BuildDeliveryLink(CanalTipo tipo, string raw)

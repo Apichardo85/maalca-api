@@ -49,7 +49,9 @@ public record AffiliatePublicDto(
     // Menú del día (rotación semanal) — lo usa el flyer "Menú del día" del board.
     DailyMenuDto? DailyMenu = null,
     // Plantilla de tienda (Retail): "boutique" | "marketplace". Ver Affiliate.StoreLayout.
-    string StoreLayout = "boutique"
+    string StoreLayout = "boutique",
+    // Portada: "band" | "overlay"; null = cada plantilla usa su default (Settings.coverDisplay).
+    string? CoverDisplay = null
     // Causas ya no viene acá -- tiene su propio endpoint público
     // /api/public/affiliates/{slug}/causas (backlog 2026-09-25, ver Causa.cs).
 );

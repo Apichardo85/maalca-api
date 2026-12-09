@@ -101,6 +101,11 @@ public static class ImpactRegistry
         ["Causa"] = new(R(G, null, null, Public), F(
             (new[] { "CurrentAmount", "GoalAmount" }, R(Y, "Montos que el negocio reporta públicamente: confirma con el cliente.", "Amounts the business reports publicly: confirm with the customer.", Public)))),
         ["CommunityProgram"] = new(R(G, null, null, Public, Booking), F()),
+        // Registro de servicios: la configuración decide qué se cuenta y cómo sale en reportes a financiadores.
+        // Cambiar o apagar una categoría o un servicio parte el historial en dos: confirma con el cliente.
+        ["ServiceCategoryGroup"] = new(R(Y, "Categorías con las que el negocio reporta a sus financiadores: confirma con el cliente.", "Categories the business reports to its funders with: confirm with the customer.", Panel), F()),
+        ["ServiceCategory"] = new(R(Y, "Cambiarla afecta conteos y reportes desde hoy; los viejos quedan con el nombre nuevo.", "Changing it affects counts and reports from today; old ones show the new name.", Panel), F()),
+        ["ServiceType"] = new(R(Y, "Qué cuenta el personal en la tablet y qué cifra sale en la página: confirma con el cliente.", "What staff count on the tablet and which number shows on the page: confirm with the customer.", Panel, Public), F()),
         // Cobro externo (Zeffy, etc.): decide a dónde va el dinero de las donaciones. El destino lo cambia solo
         // el admin; cómo se muestra es cosmético.
         ["ExternalCheckout"] = new(

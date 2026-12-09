@@ -24,6 +24,9 @@ public class Causa : AuditableEntity
     // Solo aplica/se muestra si Type == "money". Null = sin meta.
     public decimal? GoalAmount { get; set; }
     public decimal? CurrentAmount { get; set; }
+    // Cuándo cambió CurrentAmount por última vez. Lo pone CausaService (nunca el cliente): la página
+    // muestra "actualizado el …" y el panel avisa si el monto lleva más de 14 días sin tocarse.
+    public DateTime? CurrentAmountUpdatedAt { get; set; }
     public bool IsActive { get; set; } = true;
     public int SortOrder { get; set; } = 0;
 

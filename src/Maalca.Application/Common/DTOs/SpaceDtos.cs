@@ -50,7 +50,9 @@ public record BusinessDto(
     IReadOnlyList<Maalca.Application.Common.LockedModuleDto>? LockedModules = null,
     int ScreenAllowance = 0,
     // Plantilla de tienda (Retail): "boutique" | "marketplace" — la lee Diseño > Configuración.
-    string StoreLayout = "boutique"
+    string StoreLayout = "boutique",
+    // Portada de la página pública ("band" | "overlay" | null = default de la plantilla) — la lee Diseño.
+    string? CoverDisplay = null
 );
 
 public record ProcessStepDto(string Title, string Description);

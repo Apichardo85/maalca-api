@@ -667,6 +667,7 @@ public class CausaService : ICausaService
         causa.SortOrder = count;
         causa.IsActive = true;
         causa.CreatedAt = DateTime.UtcNow;
+        causa.CurrentAmountUpdatedAt = causa.CurrentAmount.HasValue ? causa.CreatedAt : null;
         _context.Causas.Add(causa);
         await _context.SaveChangesAsync();
         return causa;
@@ -681,6 +682,9 @@ public class CausaService : ICausaService
         existing.Type = causa.Type;
         existing.Description = causa.Description;
         existing.GoalAmount = causa.GoalAmount;
+        // Solo un cambio real del monto mueve la fecha: editar el texto no lo "refresca".
+        if (existing.CurrentAmount != causa.CurrentAmount)
+            existing.CurrentAmountUpdatedAt = causa.CurrentAmount.HasValue ? DateTime.UtcNow : null;
         existing.CurrentAmount = causa.CurrentAmount;
         existing.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();

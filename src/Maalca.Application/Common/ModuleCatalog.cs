@@ -11,7 +11,11 @@ public record ModuleDefinition(
     string DescEn,
     string[]? BusinessTypes,
     string[]? ExcludeBusinessTypes,
-    PlanTier DefaultMinTier);
+    PlanTier DefaultMinTier,
+    // Tipos donde nace prendido para un negocio nunca configurado. Null = todos los relevantes (el
+    // comportamiento de siempre). Sirve para un módulo útil a todos pero que no debe aparecer de golpe
+    // en negocios existentes de otros tipos: se sigue pudiendo prender desde /ops en cualquiera.
+    string[]? DefaultOnBusinessTypes = null);
 
 /// <summary>
 /// Catálogo único de módulos — fuente de verdad. La web lo lee de GET /api/modules/catalog (con
@@ -121,6 +125,11 @@ public static class ModuleCatalog
         new ModuleDefinition("quality", "Calidad del agua", "Water quality",
             "Resultados de laboratorio, historial y bitácora de mantenimiento, con una página pública que da confianza a los clientes.", "Lab results, history and maintenance log, with a public page that builds customer trust.",
             new[] { "retail" }, null, PlanTier.Professional),
+        // Registro de servicios: conteo sin datos personales (comidas, visitas, asistencia) por categoría y día,
+        // con contador de tablet. Sirve a cualquier negocio; nace prendido solo en Community (ver ServiceLog.cs).
+        new ModuleDefinition("servicelog", "Registro de servicios", "Service log",
+            "Cuenta lo que sirves (comidas, visitas, asistencia) con un toque en la tablet, sin datos personales.", "Count what you serve (meals, visits, attendance) with one tap on a tablet, no personal data.",
+            null, null, PlanTier.Growth, new[] { "community" }),
     };
 
     private static readonly Dictionary<string, ModuleDefinition> ByToken =
@@ -147,7 +156,11 @@ public static class ModuleCatalog
     public static string[] FilterActive(string? modules, string? businessType = null)
     {
         if (modules is null)
-            return Modules.Where(m => IsRelevant(m, businessType)).Select(m => m.Token).ToArray();
+            return Modules
+                .Where(m => IsRelevant(m, businessType))
+                .Where(m => m.DefaultOnBusinessTypes is not { Length: > 0 }
+                    || m.DefaultOnBusinessTypes.Contains(businessType ?? "", StringComparer.OrdinalIgnoreCase))
+                .Select(m => m.Token).ToArray();
         if (modules.Trim().Length == 0) return Array.Empty<string>();
 
         return modules

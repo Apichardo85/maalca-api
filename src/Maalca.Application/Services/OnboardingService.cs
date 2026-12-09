@@ -13,12 +13,14 @@ public class OnboardingService : IOnboardingService
     private readonly AppDbContext _db;
     private readonly IAffiliateMapService _mapService;
     private readonly ICanalService _canalService;
+    private readonly IServiceLogService _serviceLog;
 
-    public OnboardingService(AppDbContext db, IAffiliateMapService mapService, ICanalService canalService)
+    public OnboardingService(AppDbContext db, IAffiliateMapService mapService, ICanalService canalService, IServiceLogService serviceLog)
     {
         _db = db;
         _mapService = mapService;
         _canalService = canalService;
+        _serviceLog = serviceLog;
     }
 
     /// <summary>
@@ -134,6 +136,8 @@ public class OnboardingService : IOnboardingService
         if (!affiliate.ScreensOnly)
         {
             SeedDemoCatalog(affiliate.Id, businessType, affiliate.Currency);
+            // Community nace con el registro de servicios armado y una semana de conteos demo (no salen en la página).
+            if (businessType == BusinessType.Community) _serviceLog.SeedDemo(affiliate.Id, affiliate.Timezone);
             await _db.SaveChangesAsync();
         }
 

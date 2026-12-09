@@ -15,6 +15,23 @@ public class AffiliateService : IAffiliateService
     private static readonly Regex TimeFormat = new(@"^([01]\d|2[0-3]):[0-5]\d$", RegexOptions.Compiled);
     private static readonly Regex HexColor = new(@"^#[0-9a-fA-F]{6}$", RegexOptions.Compiled);
 
+    // Escribe (o borra, con value null) una sola clave de Affiliate.Settings sin pisar las demás
+    // (defaultTheme, spanishFlag, dealer...). Un JSON guardado roto se reemplaza por un objeto nuevo.
+    private static string MergeSetting(string? settingsJson, string key, string? value)
+    {
+        System.Text.Json.Nodes.JsonObject root;
+        try
+        {
+            root = System.Text.Json.Nodes.JsonNode.Parse(string.IsNullOrWhiteSpace(settingsJson) ? "{}" : settingsJson)
+                as System.Text.Json.Nodes.JsonObject ?? new System.Text.Json.Nodes.JsonObject();
+        }
+        catch (JsonException) { root = new System.Text.Json.Nodes.JsonObject(); }
+
+        if (value is null) root.Remove(key);
+        else root[key] = value;
+        return root.ToJsonString();
+    }
+
     // "" = borrar (vuelve al cálculo automático de la plantilla); null = no tocar; resto = #RRGGBB.
     private static string? NormalizeColor(string value, string field)
     {
@@ -127,6 +144,13 @@ public class AffiliateService : IAffiliateService
                 throw new ArgumentException("StoreLayout must be boutique or marketplace.");
             affiliate.StoreLayout = storeLayout;
         }
+        if (request.CoverDisplay != null)
+        {
+            var cover = request.CoverDisplay.Trim().ToLowerInvariant();
+            if (cover is not ("" or "band" or "overlay"))
+                throw new ArgumentException("CoverDisplay must be band, overlay or empty.");
+            affiliate.Settings = MergeSetting(affiliate.Settings, "coverDisplay", cover == "" ? null : cover);
+        }
 
         await _context.SaveChangesAsync();
 
@@ -137,7 +161,8 @@ public class AffiliateService : IAffiliateService
             affiliate.LogoUrl, affiliate.CoverImageUrl,
             affiliate.ContactEmail,
             affiliate.Address, affiliate.Website, affiliate.Country, affiliate.Currency, affiliate.ZoomLink,
-            affiliate.SecondaryColor, affiliate.AccentColor);
+            affiliate.SecondaryColor, affiliate.AccentColor,
+            PublicCatalogService.ParseCoverDisplay(affiliate.Settings));
     }
 
     public async Task<AffiliateContentDto?> UpdateContentAsync(Guid affiliateId, UpdateAffiliateContentRequest request)

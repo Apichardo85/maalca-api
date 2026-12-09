@@ -49,7 +49,11 @@ public record UpdateAffiliateProfileRequest(
     string? BoardLayout = null,  // "Classic" | "Hero" | "Grid" | ... (ver BoardLayout enum)
     string? BoardOrientation = null,  // "Landscape" | "Portrait" (solo cuenta con BoardLayout = Panels)
     List<BoardPanelDto>? BoardPanels = null,  // 1-3 flyers; [] = volver al default
-    string? StoreLayout = null  // Tienda: "boutique" | "marketplace" (ver Affiliate.StoreLayout)
+    string? StoreLayout = null,  // Tienda: "boutique" | "marketplace" (ver Affiliate.StoreLayout)
+    // Cómo se muestra la portada en la página pública: "band" (franja completa, sin recortar el
+    // arte) | "overlay" (foto de fondo con velo y texto encima). "" = volver al default de la plantilla.
+    // Se guarda en Affiliate.Settings.coverDisplay (sin columna nueva).
+    string? CoverDisplay = null
 );
 
 public record AffiliatePublicProfileDto(
@@ -70,7 +74,8 @@ public record AffiliatePublicProfileDto(
     string? Currency = null,
     string? ZoomLink = null,
     string? SecondaryColor = null,
-    string? AccentColor = null
+    string? AccentColor = null,
+    string? CoverDisplay = null
 );
 
 public record UpdateAffiliateContentRequest(

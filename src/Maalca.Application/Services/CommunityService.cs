@@ -21,8 +21,13 @@ public class CommunityService : ICommunityService
     private const int MaxServePerCall = 10_000;
 
     private readonly AppDbContext _db;
+    private readonly IServiceLogService _serviceLog;
 
-    public CommunityService(AppDbContext db) => _db = db;
+    public CommunityService(AppDbContext db, IServiceLogService serviceLog)
+    {
+        _db = db;
+        _serviceLog = serviceLog;
+    }
 
     // ── Inventory items ─────────────────────────────────────────────────────
 
@@ -416,10 +421,18 @@ public class CommunityService : ICommunityService
             .FirstOrDefaultAsync();
         if (affiliate is null) return null;
 
-        var (startUtc, endUtc) = CurrentMonthUtc(affiliate.Timezone);
-        var meals = await _db.ComboServings
-            .Where(s => s.AffiliateId == affiliate.Id && s.ServedAt >= startUtc && s.ServedAt < endUtc)
-            .SumAsync(s => (int?)s.Quantity) ?? 0;
+        // Si el negocio cuenta comidas en el registro de servicios y marcó alguna como pública, esa es la cifra
+        // (contada en el momento, sin datos demo y con umbral). Si no, sigue saliendo de los combos servidos.
+        var logged = await _serviceLog.GetPublicMealsThisMonthAsync(affiliate.Id, affiliate.Timezone);
+        int meals;
+        if (logged is { } fromLog) meals = fromLog;
+        else
+        {
+            var (startUtc, endUtc) = CurrentMonthUtc(affiliate.Timezone);
+            meals = await _db.ComboServings
+                .Where(s => s.AffiliateId == affiliate.Id && s.ServedAt >= startUtc && s.ServedAt < endUtc)
+                .SumAsync(s => (int?)s.Quantity) ?? 0;
+        }
 
         // Promedio simple entre los combos que ya tienen costo calculado (CostPerPlate > 0) —
         // un combo recién creado sin recetas cargadas todavía no cuenta, para no arrastrar el

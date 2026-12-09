@@ -126,6 +126,7 @@ builder.Services.AddScoped<IContractService, ContractService>();
 builder.Services.AddScoped<IContainerService, ContainerService>();
 builder.Services.AddScoped<IExpenseService, ExpenseService>();
 builder.Services.AddScoped<IWaterQualityService, WaterQualityService>();
+builder.Services.AddScoped<IServiceLogService, ServiceLogService>();
 builder.Services.AddScoped<IRouteTrackingService, RouteTrackingService>();
 builder.Services.AddScoped<IOwnerBoardService, OwnerBoardService>();
 builder.Services.AddScoped<IReceivablesSettingsService, ReceivablesSettingsService>();
@@ -3816,6 +3817,129 @@ app.MapPut("/api/affiliates/{id:guid}/receivables-settings", async (HttpContext 
     catch (ArgumentException ex) { return InvalidInput(ex); }
 });
 
+// ── Registro de servicios (ver ServiceLog.cs). Configurar = dueño/gerente; contar = cualquiera del negocio (Staff incluido). ──
+app.MapGet("/api/affiliates/{id:guid}/service-category-groups", async (HttpContext ctx, IServiceLogService svc, Guid id) =>
+    !IsActiveAffiliate(ctx, id) ? Results.Forbid() : Results.Ok(await svc.GetGroupsAsync(id)));
+
+app.MapPost("/api/affiliates/{id:guid}/service-category-groups", async (HttpContext ctx, IServiceLogService svc, Guid id, UpsertServiceCategoryGroupRequest request) =>
+{
+    if (!IsActiveAffiliate(ctx, id) || IsStaff(ctx)) return Results.Forbid();
+    try
+    {
+        var result = await svc.CreateGroupAsync(id, request);
+        return Results.Created($"/api/affiliates/{id}/service-category-groups/{result.Id}", result);
+    }
+    catch (ArgumentException ex) { return InvalidInput(ex); }
+});
+
+app.MapPut("/api/affiliates/{id:guid}/service-category-groups/{groupId:guid}", async (HttpContext ctx, IServiceLogService svc, Guid id, Guid groupId, UpsertServiceCategoryGroupRequest request) =>
+{
+    if (!IsActiveAffiliate(ctx, id) || IsStaff(ctx)) return Results.Forbid();
+    try
+    {
+        var result = await svc.UpdateGroupAsync(id, groupId, request);
+        return result is null ? Results.NotFound() : Results.Ok(result);
+    }
+    catch (ArgumentException ex) { return InvalidInput(ex); }
+});
+
+app.MapDelete("/api/affiliates/{id:guid}/service-category-groups/{groupId:guid}", async (HttpContext ctx, IServiceLogService svc, Guid id, Guid groupId) =>
+{
+    if (!IsActiveAffiliate(ctx, id) || IsStaff(ctx)) return Results.Forbid();
+    try { return await svc.DeleteGroupAsync(id, groupId) ? Results.NoContent() : Results.NotFound(); }
+    catch (ArgumentException ex) { return InvalidInput(ex); }
+});
+
+app.MapGet("/api/affiliates/{id:guid}/service-types", async (HttpContext ctx, IServiceLogService svc, Guid id, bool? activeOnly) =>
+    !IsActiveAffiliate(ctx, id) ? Results.Forbid() : Results.Ok(await svc.GetTypesAsync(id, activeOnly ?? false)));
+
+app.MapPost("/api/affiliates/{id:guid}/service-types", async (HttpContext ctx, IServiceLogService svc, Guid id, UpsertServiceTypeRequest request) =>
+{
+    if (!IsActiveAffiliate(ctx, id) || IsStaff(ctx)) return Results.Forbid();
+    try
+    {
+        var result = await svc.CreateTypeAsync(id, request);
+        return Results.Created($"/api/affiliates/{id}/service-types/{result.Id}", result);
+    }
+    catch (ArgumentException ex) { return InvalidInput(ex); }
+});
+
+app.MapPut("/api/affiliates/{id:guid}/service-types/reorder", async (HttpContext ctx, IServiceLogService svc, Guid id, ReorderServiceTypesRequest request) =>
+{
+    if (!IsActiveAffiliate(ctx, id) || IsStaff(ctx)) return Results.Forbid();
+    await svc.ReorderTypesAsync(id, request.Ids ?? new List<Guid>());
+    return Results.NoContent();
+});
+
+app.MapPut("/api/affiliates/{id:guid}/service-types/{typeId:guid}", async (HttpContext ctx, IServiceLogService svc, Guid id, Guid typeId, UpsertServiceTypeRequest request) =>
+{
+    if (!IsActiveAffiliate(ctx, id) || IsStaff(ctx)) return Results.Forbid();
+    try
+    {
+        var result = await svc.UpdateTypeAsync(id, typeId, request);
+        return result is null ? Results.NotFound() : Results.Ok(result);
+    }
+    catch (ArgumentException ex) { return InvalidInput(ex); }
+});
+
+app.MapDelete("/api/affiliates/{id:guid}/service-types/{typeId:guid}", async (HttpContext ctx, IServiceLogService svc, Guid id, Guid typeId) =>
+{
+    if (!IsActiveAffiliate(ctx, id) || IsStaff(ctx)) return Results.Forbid();
+    return await svc.DeleteTypeAsync(id, typeId) ? Results.NoContent() : Results.NotFound();
+});
+
+app.MapGet("/api/affiliates/{id:guid}/service-sessions", async (HttpContext ctx, IServiceLogService svc, Guid id, DateOnly? from, DateOnly? to, Guid? serviceTypeId) =>
+    !IsActiveAffiliate(ctx, id) ? Results.Forbid() : Results.Ok(await svc.GetSessionsAsync(id, from, to, serviceTypeId)));
+
+app.MapGet("/api/affiliates/{id:guid}/service-sessions/{sessionId:guid}", async (HttpContext ctx, IServiceLogService svc, Guid id, Guid sessionId) =>
+{
+    if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+    var result = await svc.GetSessionAsync(id, sessionId);
+    return result is null ? Results.NotFound() : Results.Ok(result);
+});
+
+app.MapPost("/api/affiliates/{id:guid}/service-sessions", async (HttpContext ctx, IServiceLogService svc, Guid id, OpenServiceSessionRequest request) =>
+{
+    if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+    try { return Results.Ok(await svc.OpenSessionAsync(id, request, ctx.User.FindFirst("sub")?.Value)); }
+    catch (ArgumentException ex) { return InvalidInput(ex); }
+});
+
+app.MapPut("/api/affiliates/{id:guid}/service-sessions/{sessionId:guid}/counts", async (HttpContext ctx, IServiceLogService svc, Guid id, Guid sessionId, SaveServiceCountsRequest request) =>
+{
+    if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+    try
+    {
+        var result = await svc.SaveCountsAsync(id, sessionId, request);
+        return result is null ? Results.NotFound() : Results.Ok(result);
+    }
+    catch (ArgumentException ex) { return InvalidInput(ex); }
+});
+
+app.MapPost("/api/affiliates/{id:guid}/service-sessions/{sessionId:guid}/close", async (HttpContext ctx, IServiceLogService svc, Guid id, Guid sessionId, CloseServiceSessionRequest request) =>
+{
+    if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+    try
+    {
+        var result = await svc.CloseSessionAsync(id, sessionId, request);
+        return result is null ? Results.NotFound() : Results.Ok(result);
+    }
+    catch (ArgumentException ex) { return InvalidInput(ex); }
+});
+
+// Borrar una sesión entera (un día mal abierto, o los datos demo) es corrección del historial: dueño/gerente.
+app.MapDelete("/api/affiliates/{id:guid}/service-sessions/{sessionId:guid}", async (HttpContext ctx, IServiceLogService svc, Guid id, Guid sessionId) =>
+{
+    if (!IsActiveAffiliate(ctx, id) || IsStaff(ctx)) return Results.Forbid();
+    return await svc.DeleteSessionAsync(id, sessionId) ? Results.NoContent() : Results.NotFound();
+});
+
+app.MapGet("/api/public/affiliates/{slug}/service-counters", async (IServiceLogService svc, string slug) =>
+{
+    var result = await svc.GetPublicCountersAsync(slug);
+    return result is null ? Results.NotFound() : Results.Ok(result);
+}).AllowAnonymous();
+
 // ── Calidad del agua (Nueva Era): análisis de laboratorio y mantenimiento. Escribir = dueño/gerente, nunca Staff. ──
 app.MapGet("/api/affiliates/{id:guid}/water-quality/summary", async (HttpContext ctx, IWaterQualityService svc, Guid id) =>
     !IsActiveAffiliate(ctx, id) ? Results.Forbid() : Results.Ok(await svc.GetSummaryAsync(id)));
@@ -5411,7 +5535,8 @@ app.MapGet("/api/space/{slug}", async (
             ModuleAccess.PublicTierName(ModuleAccess.GetEffectiveTier(affiliate)),
             await ModuleAccess.GetLockedModulesAsync(db, affiliate),
             ModuleAccess.GetScreenAllowance(affiliate),
-            affiliate.StoreLayout == "marketplace" ? "marketplace" : "boutique"),
+            affiliate.StoreLayout == "marketplace" ? "marketplace" : "boutique",
+            PublicCatalogService.ParseCoverDisplay(affiliate.Settings)),
         items, realCount,
         new ProgressDto(
             FirstProductAdded: completedKeys.Contains(MilestoneKeys.FirstProductAdded),

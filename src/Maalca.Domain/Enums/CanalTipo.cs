@@ -12,5 +12,7 @@ public enum CanalTipo
     // Agregados al final, sin reordenar: Tipo se persiste como int en la tabla Canales.
     DoorDash  = 6,
     UberEats  = 7,
-    Grubhub   = 8
+    Grubhub   = 8,
+    // Red profesional (nonprofits y servicios: NTC la usa). Al final, mismo criterio de no reordenar.
+    LinkedIn  = 9
 }
