@@ -16,6 +16,7 @@ public class AppDbContext : DbContext
     public DbSet<TimeEntry> TimeEntries => Set<TimeEntry>();
     public DbSet<StaffTask> StaffTasks => Set<StaffTask>();
     public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
+    public DbSet<ProductDocument> ProductDocuments => Set<ProductDocument>();
     public DbSet<InventoryMovement> InventoryMovements => Set<InventoryMovement>();
     public DbSet<ProductIngredient> ProductIngredients => Set<ProductIngredient>();
     public DbSet<Recipe> Recipes => Set<Recipe>();
@@ -65,6 +66,7 @@ public class AppDbContext : DbContext
     public DbSet<PricingSettings> PricingSettings => Set<PricingSettings>();
     public DbSet<TimeBlock> TimeBlocks => Set<TimeBlock>();
     public DbSet<Proposal> Proposals => Set<Proposal>();
+    public DbSet<ProposalItem> ProposalItems => Set<ProposalItem>();
     public DbSet<Activity> Activities => Set<Activity>();
     public DbSet<Causa> Causas => Set<Causa>();
     public DbSet<ServiceCategoryGroup> ServiceCategoryGroups => Set<ServiceCategoryGroup>();
@@ -167,6 +169,8 @@ public class AppDbContext : DbContext
             entity.Property(e => e.BillingInterval).HasMaxLength(8);
             entity.Property(e => e.StoreSignupMode).HasMaxLength(20);
             entity.Property(e => e.StoreLayout).HasMaxLength(20).HasDefaultValue("boutique");
+            entity.Property(e => e.StoreSaleMode).HasMaxLength(10).HasDefaultValue("buy");
+            entity.Property(e => e.StoreQuoteShowPrices).HasDefaultValue(true);
             entity.Property(e => e.Locations).HasDefaultValue(1);
             entity.Property(e => e.StoreSignupNote).HasMaxLength(500);
             entity.Property(e => e.SalesTaxRate).HasPrecision(6, 3);
@@ -245,6 +249,8 @@ public class AppDbContext : DbContext
             entity.Property(e => e.ShipToZip).HasMaxLength(20);
             entity.Property(e => e.ShippingCarrier).HasMaxLength(30);
             entity.Property(e => e.TrackingNumber).HasMaxLength(80);
+            // Una cotización aceptada genera a lo sumo un pedido (conversión idempotente).
+            entity.HasIndex(e => e.ProposalId).IsUnique().HasFilter("\"ProposalId\" IS NOT NULL");
         });
 
         modelBuilder.Entity<PriceList>(entity =>
@@ -287,6 +293,9 @@ public class AppDbContext : DbContext
             entity.HasOne(e => e.PriceList).WithMany().HasForeignKey(e => e.PriceListId).OnDelete(DeleteBehavior.SetNull);
             entity.HasIndex(e => new { e.AffiliateId, e.SupabaseUserId }).IsUnique();
             entity.HasIndex(e => new { e.AffiliateId, e.Status });
+            // Cuenta de tienda ↔ cliente del CRM por llave (no por email).
+            entity.HasOne(e => e.Customer).WithMany().HasForeignKey(e => e.CustomerId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => e.CustomerId);
         });
 
         modelBuilder.Entity<ShippingMethod>(entity =>
@@ -341,6 +350,7 @@ public class AppDbContext : DbContext
             entity.Property(e => e.Email).HasMaxLength(80);
             entity.Property(e => e.Environment).HasMaxLength(12).IsRequired();
             entity.Property(e => e.Status).HasMaxLength(20).IsRequired();
+            entity.Property(e => e.Provider).HasMaxLength(30).HasDefaultValue("alanube");
             entity.Property(e => e.ProviderCompanyId).HasMaxLength(80);
             entity.Property(e => e.CertificateIssuer).HasMaxLength(200);
             entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
@@ -361,6 +371,7 @@ public class AppDbContext : DbContext
             entity.Property(e => e.Status).HasMaxLength(20).IsRequired();
             entity.Property(e => e.LegalStatus).HasMaxLength(40);
             entity.Property(e => e.ProviderId).HasMaxLength(80);
+            entity.Property(e => e.Provider).HasMaxLength(30).HasDefaultValue("alanube");
             entity.Property(e => e.BuyerRnc).HasMaxLength(11);
             entity.Property(e => e.BuyerName).HasMaxLength(200);
             entity.Property(e => e.Currency).HasMaxLength(3).IsRequired();
@@ -1436,6 +1447,26 @@ public class AppDbContext : DbContext
                   .WithMany()
                   .HasForeignKey(e => e.CustomerId)
                   .OnDelete(DeleteBehavior.SetNull);
+            entity.Property(e => e.Source).HasMaxLength(20).HasDefaultValue("manual");
+            entity.Property(e => e.Subtotal).HasPrecision(18, 2);
+            entity.Property(e => e.Tax).HasPrecision(18, 2);
+            entity.HasOne(e => e.StoreCustomer).WithMany().HasForeignKey(e => e.StoreCustomerId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => new { e.AffiliateId, e.Source, e.Status });
+        });
+
+        modelBuilder.Entity<ProposalItem>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Description).HasMaxLength(300).IsRequired();
+            entity.Property(e => e.Quantity).HasPrecision(18, 3);
+            entity.Property(e => e.UnitPrice).HasPrecision(18, 2);
+            entity.Property(e => e.DiscountPercent).HasPrecision(5, 2);
+            entity.Property(e => e.TaxRate).HasPrecision(6, 3);
+            entity.Property(e => e.LineTotal).HasPrecision(18, 2);
+            entity.HasOne(e => e.Proposal).WithMany(p => p.Items).HasForeignKey(e => e.ProposalId).OnDelete(DeleteBehavior.Cascade);
+            // Borrar un producto no borra cotizaciones históricas: la línea conserva su descripción y precio.
+            entity.HasOne(e => e.InventoryItem).WithMany().HasForeignKey(e => e.InventoryItemId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => new { e.ProposalId, e.SortOrder });
         });
 
         // ProductIngredient (receta: Product -> InventoryItem + cantidad)
@@ -1587,6 +1618,20 @@ public class AppDbContext : DbContext
                   .WithMany(a => a.InventoryItems)
                   .HasForeignKey(e => e.AffiliateId)
                   .OnDelete(DeleteBehavior.Cascade);
+            entity.Property(e => e.PriceOnRequest).HasDefaultValue(false);
+        });
+
+        modelBuilder.Entity<ProductDocument>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Kind).HasMaxLength(30).IsRequired();
+            entity.Property(e => e.Name).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.NameEn).HasMaxLength(200);
+            entity.Property(e => e.Url).HasMaxLength(1000).IsRequired();
+            entity.HasOne(e => e.InventoryItem).WithMany(i => i.Documents).HasForeignKey(e => e.InventoryItemId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.AffiliateId, e.InventoryItemId });
+            entity.HasIndex(e => new { e.AffiliateId, e.ExpiresAt });
         });
 
         // InventoryMovement

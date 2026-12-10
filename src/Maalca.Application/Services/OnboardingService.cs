@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Maalca.Application.Common;
 using Maalca.Application.Common.DTOs;
 using Maalca.Application.Common.Interfaces;
 using Maalca.Domain.Entities;
@@ -320,10 +321,18 @@ public class OnboardingService : IOnboardingService
                 IsDemo = true,
                 IsPubliclyVisible = true,
                 Status = "Active",
-                SortOrder = i
+                SortOrder = i,
+                // Ficha técnica de ejemplo en el destacado, para que el dueño vea dónde va (presentación, material...).
+                Specs = i == 0 ? DemoSpecs : null,
             });
         }
     }
+
+    private static readonly string DemoSpecs = JsonArrayField.Serialize(new[]
+    {
+        new ProductSpecDto("Presentación", "Caja de 10 unidades", "Package", "Box of 10"),
+        new ProductSpecDto("Material", "Por definir", "Material", "To be defined"),
+    });
 
     internal static bool IsValidWhatsApp(string phone)
     {

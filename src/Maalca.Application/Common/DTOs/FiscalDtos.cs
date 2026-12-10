@@ -4,11 +4,15 @@ public record FiscalProfileDto(
     string Rnc, string LegalName, string? TradeName, string Address, string? Province, string? Municipality, string? Email,
     string Environment, string Status, int DefaultBillingIndicator, int DefaultGoodService,
     string? ReceptionUrl, string? ApprovalUrl, string? AuthenticationUrl,
-    string? CertificateIssuer, DateTime? CertificateStartsAt, DateTime? CertificateExpiresAt);
+    string? CertificateIssuer, DateTime? CertificateStartsAt, DateTime? CertificateExpiresAt,
+    string Provider = "alanube");
 
+/// <param name="Provider">Llave del proveedor de e-CF (null = no cambia). Cambiarlo deja el perfil en borrador.</param>
 public record FiscalProfileRequest(
     string? Rnc, string? LegalName, string? TradeName, string? Address, string? Province, string? Municipality, string? Email,
-    string? Environment, int? DefaultBillingIndicator, int? DefaultGoodService);
+    string? Environment, int? DefaultBillingIndicator, int? DefaultGoodService, string? Provider = null);
+
+public record FiscalProviderOptionDto(string Key, string Name, bool Configured);
 
 /// <summary>El certificado (.p12) viaja en base64 y no se guarda: se entrega al proveedor y se descarta.</summary>
 public record FiscalRegisterRequest(string? CertificateFileName, string? CertificateBase64, string? CertificatePassword);
@@ -20,7 +24,8 @@ public record FiscalSequenceRequest(int DocType, long FromNumber, long ToNumber,
 
 public record FiscalOverviewDto(
     bool ProviderConfigured, FiscalProfileDto? Profile, List<FiscalSequenceDto> Sequences,
-    string WebhookUrl, int Pending, int Rejected, int Failed);
+    string WebhookUrl, int Pending, int Rejected, int Failed,
+    List<FiscalProviderOptionDto>? Providers = null);
 
 public record EmitInvoiceRequest(Guid OrderId, int DocType, string? BuyerRnc, string? BuyerName);
 

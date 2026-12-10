@@ -19,9 +19,15 @@ public record RetailAttributesDto(
     int? OrderQtyMultiple = null,
     int? MaxPerOrder = null,
     // Precio por cantidad: desde MinQty unidades del producto, cada una cuesta Price. null = sin escalones.
-    IReadOnlyList<VolumeTierDto>? VolumeTiers = null);
+    IReadOnlyList<VolumeTierDto>? VolumeTiers = null,
+    // Modo cotización: el producto no muestra precio ni se compra directo; se pide cotización.
+    bool PriceOnRequest = false,
+    // Ficha técnica: pares etiqueta/valor bilingües (material, talla, presentación, registro...). null = sin ficha.
+    IReadOnlyList<ProductSpecDto>? Specs = null);
 
 public record VolumeTierDto(int MinQty, decimal Price);
+
+public record ProductSpecDto(string Label, string Value, string? LabelEn = null, string? ValueEn = null);
 
 // ── Listas de precios ─────────────────────────────────────────────────────────
 

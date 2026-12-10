@@ -27,6 +27,10 @@ public class FiscalProfile : AuditableEntity
     /// <summary>1 = bien, 2 = servicio. Aplica a todas las líneas hasta que el catálogo lo guarde por producto.</summary>
     public int DefaultGoodService { get; set; } = 1;
 
+    /// <summary>Proveedor de e-CF del negocio (clave de IFiscalProvider.Key, hoy "alanube"). Cambiarlo obliga a
+    /// registrar la empresa de nuevo en el nuevo proveedor; las secuencias son de la DGII y se conservan.</summary>
+    public string Provider { get; set; } = "alanube";
+
     // Alta en el proveedor.
     public string? ProviderCompanyId { get; set; }
     public DateTime? ProviderRegisteredAt { get; set; }
@@ -66,6 +70,9 @@ public class ElectronicInvoice : BaseEntity
     /// <summary>Estado legal que informa el proveedor: ACCEPTED, ACCEPTED_WITH_OBSERVATIONS, REJECTED, IN_PROCESS.</summary>
     public string? LegalStatus { get; set; }
     public string? ProviderId { get; set; }
+    /// <summary>Proveedor que emitió este comprobante: su estado y archivos se consultan ahí aunque el negocio cambie
+    /// de proveedor después.</summary>
+    public string Provider { get; set; } = "alanube";
 
     public string? BuyerRnc { get; set; }
     public string? BuyerName { get; set; }

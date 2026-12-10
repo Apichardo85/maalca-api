@@ -115,6 +115,7 @@ builder.Services.AddScoped<ICarrierService, CarrierService>();
 builder.Services.AddScoped<ICloverService, CloverService>();
 builder.Services.AddScoped<IStoreAccountNotificationService, StoreAccountNotificationService>();
 builder.Services.AddScoped<IStoreAccountService, StoreAccountService>();
+builder.Services.AddScoped<IQuoteRequestService, QuoteRequestService>();
 builder.Services.AddScoped<ICustomerPortalService, CustomerPortalService>();
 builder.Services.AddScoped<IDonationService, DonationService>();
 builder.Services.AddScoped<IScreenAdService, ScreenAdService>();
@@ -1469,8 +1470,63 @@ app.MapPost("/api/affiliates/{affiliateId:guid}/proposals", async (HttpContext c
         return Results.Forbid();
     if (string.IsNullOrWhiteSpace(proposal.CustomerName) || string.IsNullOrWhiteSpace(proposal.Title))
         return Results.BadRequest(new { error = new { code = "INVALID_INPUT", message = "Cliente y título son requeridos." } });
-    var result = await proposalService.CreateProposalAsync(affiliateId, proposal);
-    return Results.Created($"/api/affiliates/{affiliateId}/proposals/{result.Id}", result);
+    try
+    {
+        var result = await proposalService.CreateProposalAsync(affiliateId, proposal);
+        return Results.Created($"/api/affiliates/{affiliateId}/proposals/{result.Id}", result);
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.BadRequest(new { error = new { code = "INVALID_INPUT", message = ex.Message } });
+    }
+});
+
+app.MapGet("/api/affiliates/{affiliateId:guid}/proposals/{id:guid}", async (HttpContext ctx, IProposalService proposalService, Guid affiliateId, Guid id) =>
+{
+    if (ctx.User.FindFirst("active_affiliate_id")?.Value != affiliateId.ToString())
+        return Results.Forbid();
+    var result = await proposalService.GetProposalAsync(affiliateId, id);
+    return result is null ? Results.NotFound() : Results.Ok(result);
+});
+
+// Editar una cotización en borrador (cliente, líneas, vigencia). Enviada o aceptada ya no cambia.
+app.MapPut("/api/affiliates/{affiliateId:guid}/proposals/{id:guid}", async (HttpContext ctx, IProposalService proposalService, Guid affiliateId, Guid id, Proposal proposal) =>
+{
+    if (ctx.User.FindFirst("active_affiliate_id")?.Value != affiliateId.ToString())
+        return Results.Forbid();
+    if (ctx.User.FindFirst("role")?.Value == "Staff")
+        return Results.Forbid();
+    try
+    {
+        var result = await proposalService.UpdateProposalAsync(affiliateId, id, proposal);
+        return result is null ? Results.NotFound() : Results.Ok(result);
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.BadRequest(new { error = new { code = "INVALID_INPUT", message = ex.Message } });
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.Conflict(new { error = new { code = "NOT_EDITABLE", message = ex.Message } });
+    }
+});
+
+// Cotización aceptada → pedido pendiente (idempotente: si ya existe, devuelve ese).
+app.MapPost("/api/affiliates/{affiliateId:guid}/proposals/{id:guid}/convert-to-order", async (HttpContext ctx, IProposalService proposalService, Guid affiliateId, Guid id) =>
+{
+    if (ctx.User.FindFirst("active_affiliate_id")?.Value != affiliateId.ToString())
+        return Results.Forbid();
+    if (ctx.User.FindFirst("role")?.Value == "Staff")
+        return Results.Forbid();
+    try
+    {
+        var order = await proposalService.ConvertToOrderAsync(affiliateId, id);
+        return order is null ? Results.NotFound() : Results.Ok(new { orderId = order.Id, status = order.Status.ToString(), total = order.Total });
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.Conflict(new { error = new { code = "NOT_CONVERTIBLE", message = ex.Message } });
+    }
 });
 
 app.MapPost("/api/affiliates/{affiliateId:guid}/proposals/{id:guid}/send", async (HttpContext ctx, IProposalService proposalService, Guid affiliateId, Guid id) =>
@@ -1516,6 +1572,19 @@ app.MapGet("/api/public/proposals/{token:guid}", async (IProposalService proposa
         createdAt = result.CreatedAt,
         attachmentUrl = result.AttachmentUrl,
         attachmentName = result.AttachmentName,
+        // Cotización con líneas (vacío = propuesta de monto plano de siempre).
+        subtotal = result.Subtotal,
+        tax = result.Tax,
+        source = result.Source,
+        items = result.Items.OrderBy(i => i.SortOrder).Select(i => new
+        {
+            description = i.Description,
+            quantity = i.Quantity,
+            unitPrice = i.UnitPrice,
+            discountPercent = i.DiscountPercent,
+            taxRate = i.TaxRate,
+            lineTotal = i.LineTotal,
+        }),
     });
 })
 .AllowAnonymous();
@@ -4342,6 +4411,20 @@ app.MapPost("/api/public/store/{slug}/orders", async (HttpContext ctx, IOrderSer
     }
 }).AllowAnonymous();
 
+// Carrito → solicitud de cotización (tienda en modo "quote" o "both"). Con o sin sesión de tienda: con sesión, los
+// datos y la lista de precios salen de la cuenta del miembro.
+app.MapPost("/api/public/store/{slug}/quote-requests", async (HttpContext ctx, IQuoteRequestService svc, string slug, CreateQuoteRequestDto request) =>
+{
+    try
+    {
+        var result = await svc.CreateAsync(slug, request, StoreUser(ctx));
+        return result is null
+            ? Results.NotFound(new { error = new { code = "NOT_FOUND", message = "Tienda no encontrada." } })
+            : Results.Ok(result);
+    }
+    catch (ArgumentException ex) { return InvalidInput(ex); }
+}).AllowAnonymous();
+
 // Dueño: miembros de su tienda y cómo se registran.
 // Ficha del cliente (estadísticas, productos, cuenta mayorista), lista de precios para el POS y reporte por cliente.
 app.MapGet("/api/affiliates/{id:guid}/customers/{customerId:guid}/insights", async (HttpContext ctx, IStoreAccountService svc, Guid id, Guid customerId) =>
@@ -5536,7 +5619,9 @@ app.MapGet("/api/space/{slug}", async (
             await ModuleAccess.GetLockedModulesAsync(db, affiliate),
             ModuleAccess.GetScreenAllowance(affiliate),
             affiliate.StoreLayout == "marketplace" ? "marketplace" : "boutique",
-            PublicCatalogService.ParseCoverDisplay(affiliate.Settings)),
+            PublicCatalogService.ParseCoverDisplay(affiliate.Settings),
+            StoreSaleModes.Normalize(affiliate.StoreSaleMode),
+            affiliate.StoreQuoteShowPrices),
         items, realCount,
         new ProgressDto(
             FirstProductAdded: completedKeys.Contains(MilestoneKeys.FirstProductAdded),
@@ -6276,6 +6361,7 @@ Maalca.Api.Endpoints.AgentEndpoints.MapAgentEndpoints(app);
 Maalca.Api.Endpoints.WorkEndpoints.MapWorkEndpoints(app);
 Maalca.Api.Endpoints.ReaderEndpoints.MapReaderEndpoints(app);
 Maalca.Api.Endpoints.FiscalEndpoints.MapFiscalEndpoints(app);
+Maalca.Api.Endpoints.ProductDocumentEndpoints.MapProductDocumentEndpoints(app);
 Maalca.Api.Endpoints.ExternalCheckoutEndpoints.MapExternalCheckoutEndpoints(app);
 Maalca.Api.Endpoints.SupportEndpoints.MapSupportEndpoints(app);
 Maalca.Api.Endpoints.ChangeHistoryEndpoints.MapChangeHistoryEndpoints(app);

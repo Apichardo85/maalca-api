@@ -149,9 +149,16 @@ public class InventoryItem : AuditableEntity
     /// Aplica sobre la cantidad TOTAL pedida del producto; el pedido cobra el menor entre este y el de la lista
     /// del cliente. null = sin escalones. Ver RetailAttributes.TierPrice.</summary>
     public string? VolumeTiers { get; set; }
+    /// <summary>"Precio a consultar": el producto no se vende con carrito ni muestra precio; solo se cotiza
+    /// (ver Affiliate.StoreSaleMode). Default false = comportamiento de siempre.</summary>
+    public bool PriceOnRequest { get; set; } = false;
+    /// <summary>Especificaciones técnicas, JSON [{"label":"Voltaje","labelEn":"Voltage","value":"110 V","valueEn":null}, …].
+    /// null = sin especificaciones. Ver RetailAttributes.</summary>
+    public string? Specs { get; set; }
 
     public Affiliate? Affiliate { get; set; }
     public ICollection<InventoryMovement> Movements { get; set; } = new List<InventoryMovement>();
+    public ICollection<ProductDocument> Documents { get; set; } = new List<ProductDocument>();
 }
 
 public class InventoryMovement : BaseEntity

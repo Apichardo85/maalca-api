@@ -15,7 +15,9 @@ public static class FiscalEndpoints
     public static void AddFiscalServices(IServiceCollection services)
     {
         services.AddHttpClient(AlanubeProvider.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(60));
+        // Proveedores de e-CF: uno por implementación; el negocio elige cuál usar en Facturación (FiscalProfile.Provider).
         services.AddScoped<IFiscalProvider, AlanubeProvider>();
+        services.AddScoped<IFiscalProviderResolver, FiscalProviderResolver>();
         services.AddScoped<IFiscalService, FiscalService>();
         services.AddHostedService<Workers.FiscalSyncWorker>();
     }
@@ -61,7 +63,17 @@ public static class FiscalEndpoints
         {
             using var reader = new StreamReader(ctx.Request.Body);
             var payload = await reader.ReadToEndAsync();
-            var ok = await svc.HandleWebhookAsync(affiliateId, payload, ctx.Request.Headers["x-api-key"].FirstOrDefault());
+            var ok = await svc.HandleWebhookAsync(affiliateId, AlanubeProvider.ProviderKey, payload, ctx.Request.Headers["x-api-key"].FirstOrDefault());
+            return ok ? Results.Ok() : Results.Unauthorized();
+        })
+        .AllowAnonymous();
+
+        // Webhook genérico para cualquier otro proveedor registrado (misma llave derivada por negocio).
+        app.MapPost("/api/webhooks/fiscal/{provider}/{affiliateId:guid}", async (HttpContext ctx, IFiscalService svc, string provider, Guid affiliateId) =>
+        {
+            using var reader = new StreamReader(ctx.Request.Body);
+            var payload = await reader.ReadToEndAsync();
+            var ok = await svc.HandleWebhookAsync(affiliateId, provider, payload, ctx.Request.Headers["x-api-key"].FirstOrDefault());
             return ok ? Results.Ok() : Results.Unauthorized();
         })
         .AllowAnonymous();

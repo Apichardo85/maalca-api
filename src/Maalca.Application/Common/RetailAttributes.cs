@@ -19,10 +19,16 @@ public static class RetailAttributes
         var dto = new RetailAttributesDto(
             i.Brand, i.WeightOz, i.LengthIn, i.WidthIn, i.HeightIn, i.Hazmat, i.ChokingWarning,
             i.VariantGroup, i.VariantLabel, i.MinOrderQty, i.OrderQtyMultiple, i.MaxPerOrder);
+        dto = dto with { PriceOnRequest = i.PriceOnRequest };
         var tiers = ParseTiers(i.VolumeTiers);
+        var specs = ParseSpecs(i.Specs);
         // Sin ningún atributo: null, para no mandar un objeto vacío por cada producto del catálogo.
-        if (tiers.Count == 0) return dto == new RetailAttributesDto() ? null : dto;
-        return dto with { VolumeTiers = tiers };
+        if (tiers.Count == 0 && specs.Count == 0) return dto == new RetailAttributesDto() ? null : dto;
+        return dto with
+        {
+            VolumeTiers = tiers.Count == 0 ? null : tiers,
+            Specs = specs.Count == 0 ? null : specs,
+        };
     }
 
     public static void Apply(InventoryItem item, RetailAttributesDto r)
@@ -49,6 +55,30 @@ public static class RetailAttributes
         item.MaxPerOrder = max;
         item.OrderQtyMultiple = multiple;
         item.VolumeTiers = SerializeTiers(r.VolumeTiers);
+        item.PriceOnRequest = r.PriceOnRequest;
+        item.Specs = SerializeSpecs(r.Specs);
+    }
+
+    public const int MaxSpecs = 30;
+
+    /// <summary>Ficha técnica guardada (JSON roto o vacío = lista vacía).</summary>
+    public static List<ProductSpecDto> ParseSpecs(string? json) =>
+        JsonArrayField.Parse<ProductSpecDto>(json)
+            .Where(s => !string.IsNullOrWhiteSpace(s.Label) && !string.IsNullOrWhiteSpace(s.Value))
+            .Take(MaxSpecs)
+            .ToList();
+
+    /// <summary>Limpia y serializa la ficha técnica (null/[] = sin ficha). Filas sin etiqueta o valor se descartan.</summary>
+    public static string? SerializeSpecs(IReadOnlyList<ProductSpecDto>? specs)
+    {
+        if (specs is null || specs.Count == 0) return null;
+        var clean = specs
+            .Select(s => new ProductSpecDto(Text(s.Label, 80) ?? "", Text(s.Value, 300) ?? "", Text(s.LabelEn, 80), Text(s.ValueEn, 300)))
+            .Where(s => s.Label.Length > 0 && s.Value.Length > 0)
+            .ToList();
+        if (clean.Count > MaxSpecs)
+            throw new ArgumentException($"Máximo {MaxSpecs} filas en la ficha técnica.");
+        return clean.Count == 0 ? null : JsonArrayField.Serialize(clean);
     }
 
     public const int MaxVolumeTiers = 5;

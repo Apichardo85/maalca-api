@@ -56,6 +56,10 @@ public class OrderService : IOrderService
         if (!activeModules.Contains("orders", StringComparer.OrdinalIgnoreCase))
             throw new ArgumentException("Este negocio no está recibiendo pedidos en línea por ahora. Contáctalo directamente.");
 
+        // Modo cotización: la tienda no vende directo; el carrito se manda como solicitud de cotización.
+        if (!StoreSaleModes.AllowsBuy(affiliate.StoreSaleMode))
+            throw new ArgumentException("Esta tienda trabaja por cotización: envía tu carrito como solicitud de cotización.");
+
         if (request.Items.Count == 0) throw new ArgumentException("Order must have at least one item.");
 
         // El navegador NO es fuente de verdad de precios: nombre y precio salen del catálogo del
@@ -356,9 +360,12 @@ public class OrderService : IOrderService
             .Select(i => new
             {
                 i.Id, i.Name, Price = i.UnitPrice, i.TrackStock, i.Quantity,
-                i.MinOrderQty, i.OrderQtyMultiple, i.MaxPerOrder, i.Hazmat, i.VolumeTiers, i.WeightOz,
+                i.MinOrderQty, i.OrderQtyMultiple, i.MaxPerOrder, i.Hazmat, i.VolumeTiers, i.WeightOz, i.PriceOnRequest,
             })
             .ToListAsync();
+        // "Precio bajo consulta": no se compra directo, ni aunque alguien llame al endpoint con el id.
+        if (inventory.FirstOrDefault(i => i.PriceOnRequest) is { } quoted)
+            throw new ArgumentException($"\"{quoted.Name}\" tiene precio bajo consulta: pide una cotización.");
         // Precio por cantidad: el escalón se decide con el TOTAL pedido de ese producto (sumando líneas).
         var tierUnitPrice = new Dictionary<Guid, decimal>();
         foreach (var inv in inventory.Where(i => !string.IsNullOrEmpty(i.VolumeTiers)))
@@ -908,7 +915,7 @@ public class OrderService : IOrderService
         }
     }
 
-    private static string NewTrackingToken() =>
+    internal static string NewTrackingToken() =>
         Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16))
             .TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
@@ -1087,18 +1094,8 @@ public class OrderService : IOrderService
     /// CUENTA (su correo verificado y su teléfono), no con lo que el cliente escribió en el formulario del
     /// pedido — así quien ya compró como invitado con ese mismo teléfono conserva su historial al abrir
     /// cuenta, en vez de quedar partido en dos registros. Null si la cuenta no tiene correo (cae al enlace normal).</summary>
-    private async Task<Maalca.Domain.Entities.Customer?> LinkStoreAccountCustomerAsync(Guid affiliateId, Guid storeCustomerId)
-    {
-        var account = await _db.StoreCustomers.AsNoTracking()
-            .Where(c => c.Id == storeCustomerId && c.AffiliateId == affiliateId)
-            .Select(c => new { c.Email, c.Name, c.BusinessName, c.Phone })
-            .FirstOrDefaultAsync();
-        var email = Clean(account?.Email)?.ToLowerInvariant();
-        if (account is null || email is null) return null;
-
-        return await _customers.ResolveOrCreateCustomerAsync(affiliateId,
-            Clean(account.BusinessName) ?? Clean(account.Name) ?? email, Clean(account.Phone), email);
-    }
+    private Task<Maalca.Domain.Entities.Customer?> LinkStoreAccountCustomerAsync(Guid affiliateId, Guid storeCustomerId)
+        => StoreAccounts.LinkCustomerAsync(_db, _customers, affiliateId, storeCustomerId);
 
     /// <summary>Cliente del pedido, reconocido por su llave de contacto. La implementación vive en
     /// CustomerService (tarea #244): este servicio tenía una copia que comparaba el teléfono como

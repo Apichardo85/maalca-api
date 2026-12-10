@@ -216,6 +216,13 @@ public class Affiliate : BaseEntity
     // "marketplace" (distribuidor tipo Amazon: buscador, filtros, precio por volumen, comprar de nuevo).
     // Mismo motor de comercio; solo cambia la plantilla pública. Se elige en Diseño > Configuración.
     public string StoreLayout { get; set; } = "boutique";
+    // Cómo vende la tienda (cualquier plantilla): "buy" (carrito y pago, default) | "quote" (el carrito pide una
+    // cotización que el dueño responde con una Propuesta) | "both" (compra y cotiza). Un producto puede además
+    // marcarse "precio a consultar" (InventoryItem.PriceOnRequest): ese solo se cotiza, en cualquier modo.
+    public string StoreSaleMode { get; set; } = "buy";
+    // En modo "quote": true = un miembro aprobado ve los precios de su lista mientras arma la cotización;
+    // false = nadie ve precios hasta recibir la propuesta. El público nunca los ve en modo "quote".
+    public bool StoreQuoteShowPrices { get; set; } = true;
     public Guid? StoreDefaultPriceListId { get; set; }
     public string? StoreSignupNote { get; set; }
 

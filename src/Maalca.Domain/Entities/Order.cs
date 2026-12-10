@@ -97,6 +97,9 @@ public class Order : BaseEntity
     public string? PriceListName { get; set; }
     // Cuenta de cliente de la tienda que hizo el pedido con sesión iniciada (para "Mis pedidos"). Null = invitado.
     public Guid? StoreCustomerId { get; set; }
+    /// <summary>Propuesta (cotización aceptada) de la que salió este pedido. Null = pedido normal. Única: una
+    /// propuesta produce a lo sumo un pedido (ver ProposalService.ConvertToOrderAsync).</summary>
+    public Guid? ProposalId { get; set; }
 
     // Envío a domicilio. FulfillmentType null = como siempre (recoger / mesa); "shipping" = envío.
     // El método y su costo se congelan al crear el pedido. Total = Subtotal + Tax + Tip + ShippingCost.

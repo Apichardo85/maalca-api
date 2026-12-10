@@ -7,8 +7,20 @@ namespace Maalca.Application.Common.Fiscal;
 /// </summary>
 public interface IFiscalProvider
 {
+    /// <summary>Llave estable que se guarda en FiscalProfile.Provider y ElectronicInvoice.Provider (ej. "alanube").</summary>
+    string Key { get; }
+
+    /// <summary>Nombre para mostrar en el dashboard.</summary>
+    string DisplayName { get; }
+
     /// <summary>Si el proveedor tiene credenciales para ese ambiente ("sandbox" | "production").</summary>
     bool IsConfigured(string environment);
+
+    /// <summary>Id del comprobante que trae una notificación (webhook) del proveedor; null si no trae uno.</summary>
+    string? ParseWebhookDocumentId(string payload);
+
+    /// <summary>Mensaje de prueba que el proveedor manda al registrar el webhook (se responde 200 sin tocar nada).</summary>
+    bool IsWebhookTestMessage(string payload);
 
     /// <summary>Da de alta la empresa (con su certificado) y registra el webhook de fin de emisión.</summary>
     Task<FiscalCompanyResult> RegisterCompanyAsync(string environment, FiscalCompanyRegistration request, CancellationToken ct = default);
@@ -18,6 +30,38 @@ public interface IFiscalProvider
 
     /// <summary>Consulta el estado actual de un comprobante ya enviado.</summary>
     Task<FiscalDocumentResult> GetDocumentAsync(FiscalAccount account, int docType, string providerId, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Elige el proveedor de cada negocio (FiscalProfile.Provider) y de cada comprobante (ElectronicInvoice.Provider, que
+/// no cambia aunque el negocio cambie de proveedor después). Mismo patrón que IPaymentProviderResolver.
+/// </summary>
+public interface IFiscalProviderResolver
+{
+    public const string DefaultKey = "alanube";
+
+    /// <summary>Lanza ArgumentException si la llave no corresponde a un proveedor registrado.</summary>
+    IFiscalProvider For(string? key);
+
+    IReadOnlyList<IFiscalProvider> All { get; }
+}
+
+public class FiscalProviderResolver : IFiscalProviderResolver
+{
+    private readonly Dictionary<string, IFiscalProvider> _byKey;
+
+    public FiscalProviderResolver(IEnumerable<IFiscalProvider> providers)
+    {
+        All = providers.ToList();
+        _byKey = All.ToDictionary(p => p.Key, StringComparer.OrdinalIgnoreCase);
+    }
+
+    public IReadOnlyList<IFiscalProvider> All { get; }
+
+    public IFiscalProvider For(string? key) =>
+        _byKey.TryGetValue(string.IsNullOrWhiteSpace(key) ? IFiscalProviderResolver.DefaultKey : key.Trim(), out var p)
+            ? p
+            : throw new ArgumentException("Ese proveedor de facturación electrónica no está disponible.");
 }
 
 /// <summary>Cuenta del negocio en el proveedor: ambiente y id de su empresa.</summary>

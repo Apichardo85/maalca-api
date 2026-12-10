@@ -144,6 +144,15 @@ public class AffiliateService : IAffiliateService
                 throw new ArgumentException("StoreLayout must be boutique or marketplace.");
             affiliate.StoreLayout = storeLayout;
         }
+        if (request.StoreSaleMode != null)
+        {
+            var saleMode = request.StoreSaleMode.Trim().ToLowerInvariant();
+            if (!StoreSaleModes.IsValid(saleMode))
+                throw new ArgumentException("StoreSaleMode must be buy, quote or both.");
+            affiliate.StoreSaleMode = saleMode;
+        }
+        if (request.StoreQuoteShowPrices != null)
+            affiliate.StoreQuoteShowPrices = request.StoreQuoteShowPrices.Value;
         if (request.CoverDisplay != null)
         {
             var cover = request.CoverDisplay.Trim().ToLowerInvariant();

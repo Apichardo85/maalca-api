@@ -1,3 +1,5 @@
+using Maalca.Application.Common.Interfaces;
+using Maalca.Domain.Entities;
 using Maalca.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -29,5 +31,34 @@ public static class StoreAccounts
             ? await PriceListPricing.LoadAsync(db, affiliateId, listId)
             : null;
         return new ResolvedAccount(account.Id, account.Status, list);
+    }
+
+    /// <summary>
+    /// Cliente del CRM de una cuenta de tienda, por llave. Si la cuenta ya tiene CustomerId se usa ese; si no (cuentas
+    /// anteriores al enlace), se resuelve una vez por su llave de contacto y se guarda el CustomerId en la cuenta, así
+    /// las siguientes veces ya no se compara texto. Lo usan el pedido y la solicitud de cotización.
+    /// </summary>
+    public static async Task<Customer?> LinkCustomerAsync(AppDbContext db, ICustomerService customers, Guid affiliateId, Guid storeCustomerId)
+    {
+        var account = await db.StoreCustomers
+            .FirstOrDefaultAsync(c => c.Id == storeCustomerId && c.AffiliateId == affiliateId);
+        if (account is null) return null;
+        if (account.CustomerId is { } linked)
+        {
+            var byKey = await db.Customers.FirstOrDefaultAsync(c => c.Id == linked && c.AffiliateId == affiliateId);
+            if (byKey is not null) return byKey;
+        }
+        var email = string.IsNullOrWhiteSpace(account.Email) ? null : account.Email.Trim().ToLowerInvariant();
+        if (email is null) return null;
+        var name = !string.IsNullOrWhiteSpace(account.BusinessName) ? account.BusinessName!.Trim()
+            : !string.IsNullOrWhiteSpace(account.Name) ? account.Name.Trim() : email;
+        var phone = string.IsNullOrWhiteSpace(account.Phone) ? null : account.Phone.Trim();
+        var customer = await customers.ResolveOrCreateCustomerAsync(affiliateId, name, phone, email);
+        if (customer is not null && account.CustomerId != customer.Id)
+        {
+            account.CustomerId = customer.Id;
+            await db.SaveChangesAsync();
+        }
+        return customer;
     }
 }

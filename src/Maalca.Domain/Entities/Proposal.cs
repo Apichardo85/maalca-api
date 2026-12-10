@@ -55,6 +55,39 @@ public class Proposal : AuditableEntity
     // Una sola vez por propuesta, no un recordatorio recurrente.
     public DateTime? ReminderSentAt { get; set; }
 
+    // Cotización (modo de venta "quote" de la tienda): "manual" = la creó el dueño | "store_request" = la pidió
+    // un cliente desde el carrito de la página pública.
+    public string Source { get; set; } = "manual";
+    /// <summary>Cuenta de tienda que la pidió (miembro con sesión). Null en propuestas manuales o de invitados.</summary>
+    public Guid? StoreCustomerId { get; set; }
+    /// <summary>Con líneas (Items), Subtotal + Tax = Amount, recalculados al guardar. Sin líneas: null y Amount
+    /// es el monto plano de siempre.</summary>
+    public decimal? Subtotal { get; set; }
+    public decimal? Tax { get; set; }
+
     public Affiliate? Affiliate { get; set; }
     public Customer? Customer { get; set; }
+    public StoreCustomer? StoreCustomer { get; set; }
+    public ICollection<ProposalItem> Items { get; set; } = new List<ProposalItem>();
+}
+
+/// <summary>
+/// Línea de una propuesta: un producto del catálogo (InventoryItemId) o una línea libre (sin producto, ej. "Instalación").
+/// LineTotal = Quantity × UnitPrice × (1 − DiscountPercent/100), redondeado a 2 decimales; el impuesto va por línea
+/// (TaxRate en porcentaje) y se suma en Proposal.Tax.
+/// </summary>
+public class ProposalItem : BaseEntity
+{
+    public Guid ProposalId { get; set; }
+    public Guid? InventoryItemId { get; set; }
+    public string Description { get; set; } = string.Empty;
+    public decimal Quantity { get; set; } = 1;
+    public decimal UnitPrice { get; set; }
+    public decimal DiscountPercent { get; set; }
+    public decimal TaxRate { get; set; }
+    public decimal LineTotal { get; set; }
+    public int SortOrder { get; set; }
+
+    public Proposal? Proposal { get; set; }
+    public InventoryItem? InventoryItem { get; set; }
 }

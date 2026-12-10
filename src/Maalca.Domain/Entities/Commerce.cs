@@ -93,7 +93,11 @@ public class StoreCustomer : BaseEntity
     public string? DeliveryFrequency { get; set; }
     /// <summary>Pidió crédito. Solo es una solicitud: los días de crédito los decide la fábrica en el contrato.</summary>
     public bool WantsCredit { get; set; }
+    /// <summary>Ficha de Cliente (Customers) de esta cuenta, por llave. Se fija al aprobarla; antes de esta columna
+    /// el enlace se buscaba por correo (ver StoreAccountService.EnsureCustomerAsync).</summary>
+    public Guid? CustomerId { get; set; }
 
     public Affiliate? Affiliate { get; set; }
     public PriceList? PriceList { get; set; }
+    public Customer? Customer { get; set; }
 }

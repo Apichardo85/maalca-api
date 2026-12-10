@@ -53,7 +53,11 @@ public record UpdateAffiliateProfileRequest(
     // Cómo se muestra la portada en la página pública: "band" (franja completa, sin recortar el
     // arte) | "overlay" (foto de fondo con velo y texto encima). "" = volver al default de la plantilla.
     // Se guarda en Affiliate.Settings.coverDisplay (sin columna nueva).
-    string? CoverDisplay = null
+    string? CoverDisplay = null,
+    // Modo de venta de la tienda: "buy" (carrito y pago, como siempre) | "quote" (solo cotización) | "both".
+    string? StoreSaleMode = null,
+    // En modo cotización: true = los miembros con sesión ven sus precios; false = nadie ve precios.
+    bool? StoreQuoteShowPrices = null
 );
 
 public record AffiliatePublicProfileDto(

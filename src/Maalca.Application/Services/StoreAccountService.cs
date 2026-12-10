@@ -168,12 +168,20 @@ public class StoreAccountService : IStoreAccountService
         if (affiliate is null) return null;
         if (!enabled) return Array.Empty<MemberPriceDto>();
         var resolved = await StoreAccounts.ResolveAsync(_db, affiliate.Id, supabaseUserId);
-        if (resolved?.PriceList is not { } list) return Array.Empty<MemberPriceDto>();
+        var quoteOnly = StoreSaleModes.Normalize(affiliate.StoreSaleMode) == StoreSaleModes.Quote;
+        // Modo cotización con precios ocultos para todos: tampoco los ven los miembros.
+        if (quoteOnly && !affiliate.StoreQuoteShowPrices) return Array.Empty<MemberPriceDto>();
+        var list = resolved?.PriceList;
+        // En modo cotización el precio público no se publica; un miembro aprobado sin lista ve el precio base.
+        var approvedWithoutList = quoteOnly && resolved is { Status: StoreAccounts.Approved } && list is null;
+        if (list is null && !approvedWithoutList) return Array.Empty<MemberPriceDto>();
 
-        // Mismo universo que el catálogo público: productos publicados y activos.
+        // Mismo universo que el catálogo público: productos publicados y activos. "Precio bajo consulta" nunca sale.
         var inventory = await _db.InventoryItems.AsNoTracking()
-            .Where(i => i.AffiliateId == affiliate.Id && i.IsPubliclyVisible && i.Status == "Active")
+            .Where(i => i.AffiliateId == affiliate.Id && i.IsPubliclyVisible && i.Status == "Active" && !i.PriceOnRequest)
             .Select(i => new { i.Id, Price = i.UnitPrice }).ToListAsync();
+        if (list is null)
+            return inventory.Select(i => new MemberPriceDto(i.Id, i.Price)).ToList();
         var products = await _db.Products.AsNoTracking()
             .Where(p => p.AffiliateId == affiliate.Id && p.IsPubliclyVisible && p.Status == "Active")
             .Select(p => new { p.Id, p.Price }).ToListAsync();
@@ -323,12 +331,17 @@ public class StoreAccountService : IStoreAccountService
         {
             var email = account.Email.Trim().ToLowerInvariant();
             var name = string.IsNullOrWhiteSpace(account.BusinessName) ? account.Name : account.BusinessName!;
-            var existing = await _db.Customers.FirstOrDefaultAsync(c =>
+            // Llave primero: si la cuenta ya está enlazada a su cliente del CRM, se usa ese. El correo solo sirve
+            // para enlazar cuentas viejas una vez; desde ahí la relación es por CustomerId.
+            Customer? existing = account.CustomerId is { } linkedId
+                ? await _db.Customers.FirstOrDefaultAsync(c => c.Id == linkedId && c.AffiliateId == account.AffiliateId)
+                : null;
+            existing ??= await _db.Customers.FirstOrDefaultAsync(c =>
                 c.AffiliateId == account.AffiliateId && c.Email != null && c.Email.ToLower() == email);
 
             if (existing is null)
             {
-                _db.Customers.Add(new Customer
+                var created = new Customer
                 {
                     AffiliateId = account.AffiliateId,
                     Name = Clip(name, 160) ?? account.Name,
@@ -340,10 +353,13 @@ public class StoreAccountService : IStoreAccountService
                     GpsLng = account.GpsLng,
                     DeliveryFrequency = account.DeliveryFrequency,
                     Status = "Active",
-                });
+                };
+                _db.Customers.Add(created);
+                account.CustomerId = created.Id;
             }
             else
             {
+                account.CustomerId = existing.Id;
                 // No se pisa lo que el dueño haya escrito a mano: solo se rellenan los huecos.
                 if (string.IsNullOrWhiteSpace(existing.Phone)) existing.Phone = account.Phone;
                 if (string.IsNullOrWhiteSpace(existing.Address)) existing.Address = account.Address;
@@ -428,12 +444,17 @@ public class StoreAccountService : IStoreAccountService
         (status is OrderStatus.Paid or OrderStatus.Preparing or OrderStatus.Ready or OrderStatus.Fulfilled)
         && !((paymentMethod == "PayAtPickup" || paymentMethod == "PayAtTable") && collectedAt is null);
 
-    private async Task<StoreCustomer?> AccountForCustomerAsync(Guid affiliateId, string? email)
+    /// <summary>Cuenta de tienda de un cliente del CRM: por llave (StoreCustomer.CustomerId); el correo solo es el
+    /// respaldo para cuentas que aún no tienen la llave (anteriores al enlace o sin backfill).</summary>
+    private async Task<StoreCustomer?> AccountForCustomerAsync(Guid affiliateId, Guid customerId, string? email)
     {
+        var byKey = await _db.StoreCustomers.AsNoTracking().Include(c => c.PriceList)
+            .FirstOrDefaultAsync(c => c.AffiliateId == affiliateId && c.CustomerId == customerId);
+        if (byKey is not null) return byKey;
         var e = email?.Trim().ToLower();
         if (string.IsNullOrEmpty(e)) return null;
         return await _db.StoreCustomers.AsNoTracking().Include(c => c.PriceList)
-            .FirstOrDefaultAsync(c => c.AffiliateId == affiliateId && c.Email.ToLower() == e);
+            .FirstOrDefaultAsync(c => c.AffiliateId == affiliateId && c.CustomerId == null && c.Email.ToLower() == e);
     }
 
     public async Task<CustomerInsightsDto?> GetCustomerInsightsAsync(Guid affiliateId, Guid customerId)
@@ -443,7 +464,7 @@ public class StoreAccountService : IStoreAccountService
             .Select(c => new { c.Email, c.NoShows }).FirstOrDefaultAsync();
         if (customer is null) return null;
 
-        var account = await AccountForCustomerAsync(affiliateId, customer.Email);
+        var account = await AccountForCustomerAsync(affiliateId, customerId, customer.Email);
         var accountDto = account is null ? null : new CustomerStoreAccountDto(
             account.Id, account.Status, account.BusinessName, account.TaxId, account.PriceListId, account.PriceList?.Name);
 
@@ -508,7 +529,7 @@ public class StoreAccountService : IStoreAccountService
         var email = await _db.Customers.AsNoTracking()
             .Where(c => c.Id == customerId && c.AffiliateId == affiliateId)
             .Select(c => c.Email).FirstOrDefaultAsync();
-        var account = await AccountForCustomerAsync(affiliateId, email);
+        var account = await AccountForCustomerAsync(affiliateId, customerId, email);
         if (account is null || account.Status != StoreAccounts.Approved || account.PriceListId is not { } listId) return null;
         var list = await PriceListPricing.LoadAsync(_db, affiliateId, listId);
         if (list is null) return null;

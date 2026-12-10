@@ -149,7 +149,7 @@ public class PublicCatalogService : IPublicCatalogService
                         .ToListAsync())
                         .Select(CatalogItemMapper.FromService).ToList(),
 
-                BusinessType.Retail => await RetailItemsAsync(affiliate.Id),
+                BusinessType.Retail => await RetailItemsAsync(affiliate.Id, affiliate.StoreSaleMode),
 
                 _ => new List<CatalogItemDto>()
             };
@@ -308,7 +308,9 @@ public class PublicCatalogService : IPublicCatalogService
                 .Contains("orders", StringComparer.OrdinalIgnoreCase),
             JsonObjectField.Parse<DailyMenuDto>(a.DailyMenu),
             a.StoreLayout == "marketplace" ? "marketplace" : "boutique",
-            ParseCoverDisplay(a.Settings));
+            ParseCoverDisplay(a.Settings),
+            StoreSaleModes.Normalize(a.StoreSaleMode),
+            a.StoreQuoteShowPrices);
     }
 
     // "coverDisplay": "band" | "overlay". Cualquier otra cosa = null (cada plantilla decide su default).
@@ -386,13 +388,28 @@ public class PublicCatalogService : IPublicCatalogService
     /// reservadas por pedidos "pagar al recoger" abiertos y checkouts de Stripe vigentes (OrderService.ReservedUnitsAsync), para que
     /// "Quedan N" / "Agotado" en la tienda coincidan con lo que el API aceptará al pedir.
     /// </summary>
-    private async Task<List<CatalogItemDto>> RetailItemsAsync(Guid affiliateId)
+    private async Task<List<CatalogItemDto>> RetailItemsAsync(Guid affiliateId, string? saleMode)
     {
         var inventory = await _db.InventoryItems
             .Where(i => i.AffiliateId == affiliateId && i.IsPubliclyVisible && i.Status == "Active")
             .OrderBy(i => i.SortOrder).ThenBy(i => i.Name)
             .ToListAsync();
-        var dtos = inventory.Select(CatalogItemMapper.FromInventoryItem).ToList();
+        // Modo cotización: el precio público no sale del servidor (ni el tachado ni los escalones). Lo mismo para
+        // un producto con "precio bajo consulta" en cualquier modo. Los miembros con lista ven lo suyo por /prices.
+        var quoteOnly = StoreSaleModes.Normalize(saleMode) == StoreSaleModes.Quote;
+        var dtos = inventory.Select(CatalogItemMapper.FromInventoryItem).Select(d => HidePriceIfQuoted(d, quoteOnly)).ToList();
+
+        // Documentos públicos (fichas, registros sanitarios) en una sola consulta para todo el catálogo.
+        var docs = await _db.ProductDocuments
+            .Where(d => d.AffiliateId == affiliateId && d.IsPublic)
+            .OrderBy(d => d.SortOrder).ThenBy(d => d.Name)
+            .ToListAsync();
+        if (docs.Count > 0)
+        {
+            var byItem = docs.GroupBy(d => d.InventoryItemId)
+                .ToDictionary(g => g.Key, g => (IReadOnlyList<ProductDocumentDto>)g.Select(ProductDocumentMapper.ToDto).ToList());
+            dtos = dtos.Select(d => byItem.TryGetValue(d.Id, out var list) ? d with { Documents = list } : d).ToList();
+        }
         if (!inventory.Any(i => i.TrackStock)) return dtos;
 
         var reserved = await OrderService.ReservedUnitsAsync(_db, affiliateId);
@@ -402,5 +419,16 @@ public class PublicCatalogService : IPublicCatalogService
                 ? d with { Stock = Math.Max(0, d.Stock.Value - (int)Math.Ceiling(reserved.GetValueOrDefault(d.Id))) }
                 : d)
             .ToList();
+    }
+
+    public static CatalogItemDto HidePriceIfQuoted(CatalogItemDto d, bool quoteOnly)
+    {
+        if (!quoteOnly && d.Retail?.PriceOnRequest != true) return d;
+        return d with
+        {
+            Price = 0,
+            CompareAtPrice = null,
+            Retail = (d.Retail ?? new RetailAttributesDto()) with { VolumeTiers = null, PriceOnRequest = true },
+        };
     }
 }

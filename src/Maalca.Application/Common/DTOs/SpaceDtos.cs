@@ -52,7 +52,10 @@ public record BusinessDto(
     // Plantilla de tienda (Retail): "boutique" | "marketplace" — la lee Diseño > Configuración.
     string StoreLayout = "boutique",
     // Portada de la página pública ("band" | "overlay" | null = default de la plantilla) — la lee Diseño.
-    string? CoverDisplay = null
+    string? CoverDisplay = null,
+    // Modo de venta de la tienda ("buy" | "quote" | "both") y si los miembros ven precios en modo cotización.
+    string StoreSaleMode = "buy",
+    bool StoreQuoteShowPrices = true
 );
 
 public record ProcessStepDto(string Title, string Description);

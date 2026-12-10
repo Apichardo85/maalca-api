@@ -1,6 +1,8 @@
+using Maalca.Application.Common;
 using Maalca.Application.Common.DTOs;
 using Maalca.Application.Common.Interfaces;
 using Maalca.Domain.Entities;
+using Maalca.Domain.Enums;
 using Maalca.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -240,31 +242,174 @@ public class ProposalService : IProposalService
 
     public async Task<List<Proposal>> GetProposalsAsync(Guid affiliateId)
         => await _context.Proposals.AsNoTracking()
+            .Include(p => p.Items.OrderBy(i => i.SortOrder))
             .Where(p => p.AffiliateId == affiliateId)
             .OrderByDescending(p => p.CreatedAt)
             .ToListAsync();
 
+    public async Task<Proposal?> GetProposalAsync(Guid affiliateId, Guid id)
+        => await _context.Proposals.AsNoTracking()
+            .Include(p => p.Items.OrderBy(i => i.SortOrder))
+            .FirstOrDefaultAsync(p => p.Id == id && p.AffiliateId == affiliateId);
+
     public async Task<Proposal> CreateProposalAsync(Guid affiliateId, Proposal proposal)
     {
+        var lines = proposal.Items?.ToList() ?? new List<ProposalItem>();
+        proposal.Items = new List<ProposalItem>();
         proposal.AffiliateId = affiliateId;
         proposal.Id = Guid.NewGuid();
         proposal.Token = Guid.NewGuid();
         proposal.Status = "Draft";
         proposal.CreatedAt = DateTime.UtcNow;
+        // Lo que no se confía del navegador: el origen y la cuenta de tienda los pone el servidor.
+        proposal.Source = "manual";
+        proposal.StoreCustomerId = null;
+        proposal.Customer = null;
+        proposal.StoreCustomer = null;
+        proposal.Affiliate = null;
         // Bug real: truncar a medianoche del dia elegido dejaba la propuesta expirada casi de
         // inmediato (si "hoy" ya paso la medianoche UTC, ExpiresAt < UtcNow desde el momento de
         // crearla). Fin del dia elegido, no el inicio.
         if (proposal.ExpiresAt.HasValue)
             proposal.ExpiresAt = DateTime.SpecifyKind(proposal.ExpiresAt.Value.Date.AddDays(1).AddTicks(-1), DateTimeKind.Utc);
 
-        // Tarea #244 — si el negocio dejó un teléfono, vincula (o crea) el Customer para que,
-        // si el prospecto convierte, su historial no arranque de cero.
-        var customer = await _customerService.ResolveOrCreateCustomerAsync(affiliateId, proposal.CustomerName, proposal.CustomerPhone);
-        proposal.CustomerId = customer?.Id;
+        // Cliente elegido en el dashboard = llave directa (validada contra este negocio). Sin cliente elegido se
+        // mantiene lo de siempre (tarea #244): si el negocio dejó un teléfono, vincula o crea el Customer.
+        proposal.CustomerId = await OwnedCustomerIdAsync(affiliateId, proposal.CustomerId);
+        if (proposal.CustomerId is null)
+        {
+            var customer = await _customerService.ResolveOrCreateCustomerAsync(affiliateId, proposal.CustomerName, proposal.CustomerPhone);
+            proposal.CustomerId = customer?.Id;
+        }
+
+        ProposalLines.Replace(proposal, lines, await OwnedItemIdsAsync(affiliateId, lines));
 
         _context.Proposals.Add(proposal);
         await _context.SaveChangesAsync();
         return proposal;
+    }
+
+    public async Task<Proposal?> UpdateProposalAsync(Guid affiliateId, Guid id, Proposal input)
+    {
+        var proposal = await _context.Proposals
+            .Include(p => p.Items)
+            .FirstOrDefaultAsync(p => p.Id == id && p.AffiliateId == affiliateId);
+        if (proposal is null) return null;
+        if (proposal.Status != "Draft")
+            throw new InvalidOperationException("Solo se edita una cotización en borrador. Duplícala o crea otra.");
+        if (string.IsNullOrWhiteSpace(input.CustomerName) || string.IsNullOrWhiteSpace(input.Title))
+            throw new ArgumentException("Cliente y título son requeridos.");
+
+        proposal.CustomerName = input.CustomerName.Trim();
+        proposal.CustomerEmail = input.CustomerEmail?.Trim();
+        proposal.CustomerPhone = input.CustomerPhone?.Trim();
+        proposal.Title = input.Title.Trim();
+        proposal.Description = input.Description;
+        proposal.Currency = string.IsNullOrWhiteSpace(input.Currency) ? proposal.Currency : input.Currency.Trim().ToUpperInvariant();
+        proposal.Notes = input.Notes;
+        proposal.AttachmentUrl = input.AttachmentUrl;
+        proposal.AttachmentName = input.AttachmentName;
+        proposal.ExpiresAt = input.ExpiresAt.HasValue
+            ? DateTime.SpecifyKind(input.ExpiresAt.Value.Date.AddDays(1).AddTicks(-1), DateTimeKind.Utc)
+            : null;
+        proposal.CustomerId = await OwnedCustomerIdAsync(affiliateId, input.CustomerId) ?? proposal.CustomerId;
+
+        var lines = input.Items?.ToList() ?? new List<ProposalItem>();
+        _context.ProposalItems.RemoveRange(proposal.Items);
+        if (lines.Count == 0) proposal.Amount = input.Amount;
+        ProposalLines.Replace(proposal, lines, await OwnedItemIdsAsync(affiliateId, lines));
+        foreach (var item in proposal.Items) _context.ProposalItems.Add(item);
+        proposal.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync();
+        return proposal;
+    }
+
+    public async Task<Order?> ConvertToOrderAsync(Guid affiliateId, Guid id)
+    {
+        var proposal = await _context.Proposals
+            .Include(p => p.Items)
+            .FirstOrDefaultAsync(p => p.Id == id && p.AffiliateId == affiliateId);
+        if (proposal is null) return null;
+        if (proposal.Status != "Accepted")
+            throw new InvalidOperationException("Solo una cotización aceptada se convierte en pedido.");
+        return await ConvertAcceptedAsync(proposal);
+    }
+
+    /// <summary>
+    /// Cotización aceptada → pedido Pendiente (canal "Quote") con las líneas tal cual se cotizaron. Idempotente por el
+    /// índice único Orders.ProposalId. El pedido no descuenta inventario hasta que el dueño lo marca pagado (mismo
+    /// camino de siempre); la factura e-CF sale desde el pedido como cualquier otro.
+    /// </summary>
+    private async Task<Order?> ConvertAcceptedAsync(Proposal proposal)
+    {
+        var existing = await _context.Orders.FirstOrDefaultAsync(o => o.ProposalId == proposal.Id && o.AffiliateId == proposal.AffiliateId);
+        if (existing is not null) return existing;
+        if (proposal.Items.Count == 0)
+            throw new InvalidOperationException("Esta cotización no tiene líneas: no hay qué pasar a pedido.");
+
+        var items = proposal.Items.OrderBy(i => i.SortOrder).Select(i =>
+        {
+            var whole = i.Quantity == Math.Floor(i.Quantity) && i.Quantity <= int.MaxValue;
+            // Cantidad fraccionaria (solo líneas libres): una línea por el total, con la cantidad en el nombre.
+            return whole
+                ? new OrderItemDto(i.InventoryItemId?.ToString() ?? $"quote-line-{i.Id}", i.Description,
+                    (int)i.Quantity == 0 ? i.LineTotal : Math.Round(i.LineTotal / i.Quantity, 2), (int)i.Quantity)
+                : new OrderItemDto($"quote-line-{i.Id}", $"{i.Description} ({i.Quantity:0.###})", i.LineTotal, 1);
+        }).ToList();
+
+        var subtotal = proposal.Subtotal ?? proposal.Items.Sum(i => i.LineTotal);
+        var tax = proposal.Tax ?? 0m;
+        // Una sola tasa en todas las líneas = la tasa del pedido (la factura e-CF la usa para el ITBIS).
+        var rates = proposal.Items.Select(i => i.TaxRate).Distinct().ToList();
+        decimal? taxRate = rates.Count == 1 && rates[0] > 0 ? rates[0] : null;
+        var order = new Order
+        {
+            AffiliateId = proposal.AffiliateId,
+            CustomerName = proposal.CustomerName,
+            CustomerPhone = proposal.CustomerPhone,
+            CustomerEmail = proposal.CustomerEmail,
+            Notes = $"Cotización: {proposal.Title}",
+            ItemsJson = JsonArrayField.Serialize(items),
+            Subtotal = subtotal,
+            Tax = tax,
+            TaxRate = taxRate,
+            Tip = 0,
+            Total = subtotal + tax,
+            Currency = string.IsNullOrWhiteSpace(proposal.Currency) ? "USD" : proposal.Currency.ToUpperInvariant(),
+            Status = OrderStatus.Pending,
+            CustomerId = proposal.CustomerId,
+            StoreCustomerId = proposal.StoreCustomerId,
+            ProposalId = proposal.Id,
+            Channel = "Quote",
+            TrackingToken = OrderService.NewTrackingToken(),
+        };
+        _context.Orders.Add(order);
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            // Carrera (dos clics): el índice único ya tiene el pedido de esta cotización.
+            _context.Entry(order).State = EntityState.Detached;
+            return await _context.Orders.FirstOrDefaultAsync(o => o.ProposalId == proposal.Id);
+        }
+        return order;
+    }
+
+    private async Task<Guid?> OwnedCustomerIdAsync(Guid affiliateId, Guid? customerId)
+    {
+        if (customerId is not { } cid) return null;
+        return await _context.Customers.AnyAsync(c => c.Id == cid && c.AffiliateId == affiliateId) ? cid : null;
+    }
+
+    private async Task<HashSet<Guid>> OwnedItemIdsAsync(Guid affiliateId, IEnumerable<ProposalItem> lines)
+    {
+        var ids = lines.Where(l => l.InventoryItemId.HasValue).Select(l => l.InventoryItemId!.Value).Distinct().ToList();
+        if (ids.Count == 0) return new HashSet<Guid>();
+        return (await _context.InventoryItems
+            .Where(i => i.AffiliateId == affiliateId && ids.Contains(i.Id))
+            .Select(i => i.Id).ToListAsync()).ToHashSet();
     }
 
     // "Enviar" marca el estado para que el cliente pueda aceptarla (antes de esto,
@@ -301,12 +446,14 @@ public class ProposalService : IProposalService
     public async Task<Proposal?> GetPublicProposalAsync(Guid token)
         => await _context.Proposals.AsNoTracking()
             .Include(p => p.Affiliate)
+            .Include(p => p.Items.OrderBy(i => i.SortOrder))
             .FirstOrDefaultAsync(p => p.Token == token);
 
     public async Task<Proposal> AcceptPublicProposalAsync(Guid token, string signedByName, string? ip, string? userAgent)
     {
         var proposal = await _context.Proposals
             .Include(p => p.Affiliate)
+            .Include(p => p.Items)
             .FirstOrDefaultAsync(p => p.Token == token);
         if (proposal is null)
             throw new KeyNotFoundException();
@@ -330,6 +477,15 @@ public class ProposalService : IProposalService
 
         if (proposal.Affiliate is not null)
             await _notifications.NotifyProposalAcceptedAsync(proposal, proposal.Affiliate);
+
+        // Tienda en modo cotización: la cotización aceptada con productos del catálogo pasa sola a pedido pendiente.
+        // En cualquier otro negocio el dueño decide con "Pasar a pedido". Si falla, la aceptación ya quedó guardada.
+        if (proposal.Items.Any(i => i.InventoryItemId.HasValue)
+            && (proposal.Source == "store_request" || StoreSaleModes.AllowsQuote(proposal.Affiliate?.StoreSaleMode)))
+        {
+            try { await ConvertAcceptedAsync(proposal); }
+            catch (Exception) { /* el dueño puede reintentar desde el dashboard */ }
+        }
 
         return proposal;
     }
@@ -983,6 +1139,7 @@ public class InventoryService : IInventoryService
                 ["maxqty"] = new[] { "maximopedido", "maxqty", "maxperorder" },
                 // Precio por cantidad: "6:24.99; 12:22.50" (desde 6 u. a 24.99 c/u, desde 12 a 22.50).
                 ["volumetiers"] = new[] { "preciovolumen", "preciosporvolumen", "escalones", "volumetiers", "tiers", "volumepricing" },
+                ["priceonrequest"] = new[] { "preciobajoconsulta", "cotizar", "soloconcotizacion", "priceonrequest", "quoteonly" },
                 // Código de barras: "Product Code" / "SKU" de la exportación de Clover.
                 ["barcode"] = new[] { "codigodebarras", "codigobarras", "barcode", "upc", "productcode", "sku" },
                 ["cost"] = new[] { "costo", "cost", "unitcost" },
@@ -1018,6 +1175,7 @@ public class InventoryService : IInventoryService
                 OrderQtyMultiple = Int(Cell(cols, "multiple")) ?? current.OrderQtyMultiple,
                 MaxPerOrder = Int(Cell(cols, "maxqty")) ?? current.MaxPerOrder,
                 VolumeTiers = Cell(cols, "volumetiers") is { } vt ? (IReadOnlyList<VolumeTierDto>?)ParseTierCell(vt) : current.VolumeTiers,
+                PriceOnRequest = Cell(cols, "priceonrequest") is { } por ? Yes(por) : current.PriceOnRequest,
                 ChokingWarning = Cell(cols, "choking") is { } ch
                     ? (Yes(ch) || ch.Trim().ToLowerInvariant() is "piezas" or "piezaspequenas" ? "small_parts"
                         : ch.Trim().ToLowerInvariant() is "no" or "none" ? null : ch.Trim().ToLowerInvariant())

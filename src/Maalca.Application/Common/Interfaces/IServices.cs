@@ -277,7 +277,12 @@ public interface ITimeBlockService
 public interface IProposalService
 {
     Task<List<Proposal>> GetProposalsAsync(Guid affiliateId);
+    Task<Proposal?> GetProposalAsync(Guid affiliateId, Guid id);
     Task<Proposal> CreateProposalAsync(Guid affiliateId, Proposal proposal);
+    // Solo en borrador (Draft): una vez enviada, lo que el cliente ve no cambia por debajo.
+    Task<Proposal?> UpdateProposalAsync(Guid affiliateId, Guid id, Proposal input);
+    // Cotización aceptada con productos del catálogo → pedido pendiente (idempotente: devuelve el que ya exista).
+    Task<Order?> ConvertToOrderAsync(Guid affiliateId, Guid id);
     Task<Proposal?> SendProposalAsync(Guid affiliateId, Guid id);
     Task<bool> DeleteProposalAsync(Guid affiliateId, Guid id);
     Task<Proposal?> GetPublicProposalAsync(Guid token);

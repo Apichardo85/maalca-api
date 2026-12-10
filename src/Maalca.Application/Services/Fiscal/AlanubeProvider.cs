@@ -25,7 +25,31 @@ public class AlanubeProvider : IFiscalProvider
 
     public AlanubeProvider(IHttpClientFactory http) => _http = http;
 
+    public const string ProviderKey = "alanube";
+    public string Key => ProviderKey;
+    public string DisplayName => "Alanube";
+
     public bool IsConfigured(string environment) => !string.IsNullOrWhiteSpace(Token(environment));
+
+    public string? ParseWebhookDocumentId(string payload)
+    {
+        if (string.IsNullOrWhiteSpace(payload)) return null;
+        using var doc = JsonDocument.Parse(payload);
+        return FindString(doc.RootElement, "documentId") ?? FindString(doc.RootElement, "id");
+    }
+
+    // Alanube prueba la URL al registrar la empresa con {"message":"Test message"}.
+    public bool IsWebhookTestMessage(string payload)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(payload);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("message", out var m)
+                && m.ValueKind == JsonValueKind.String && m.GetString() == "Test message";
+        }
+        catch (JsonException) { return false; }
+    }
 
     private static string? Token(string environment) =>
         Environment.GetEnvironmentVariable(environment == "production" ? "ALANUBE_PRODUCTION_TOKEN" : "ALANUBE_SANDBOX_TOKEN");

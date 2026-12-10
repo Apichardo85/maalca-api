@@ -51,7 +51,11 @@ public record AffiliatePublicDto(
     // Plantilla de tienda (Retail): "boutique" | "marketplace". Ver Affiliate.StoreLayout.
     string StoreLayout = "boutique",
     // Portada: "band" | "overlay"; null = cada plantilla usa su default (Settings.coverDisplay).
-    string? CoverDisplay = null
+    string? CoverDisplay = null,
+    // Modo de venta ("buy" | "quote" | "both"): en "quote" la vitrina cambia el carrito por "Solicitar cotización".
+    string StoreSaleMode = "buy",
+    // En modo cotización, si los miembros con sesión ven sus precios.
+    bool StoreQuoteShowPrices = true
     // Causas ya no viene acá -- tiene su propio endpoint público
     // /api/public/affiliates/{slug}/causas (backlog 2026-09-25, ver Causa.cs).
 );
@@ -96,8 +100,22 @@ public record CatalogItemDto(
     decimal? CompareAtPrice = null,             // InventoryItem only — precio "antes" tachado (oferta); null = sin oferta
     bool? TrackStock = null,                    // InventoryItem only — true = Stock es real (mostrar Agotado/Quedan N); null/false = sin control
     RetailAttributesDto? Retail = null,         // InventoryItem only — atributos de tienda (null en Product/Service)
-    string? Barcode = null                      // InventoryItem only — UPC/EAN para lector de código de barras (kiosko/POS)
+    string? Barcode = null,                     // InventoryItem only — UPC/EAN para lector de código de barras (kiosko/POS)
+    IReadOnlyList<ProductDocumentDto>? Documents = null // InventoryItem only — fichas/registros/certificados públicos; null = ninguno
 );
+
+/// <summary>Documento de producto (ficha técnica, registro sanitario, certificado, manual). Ver ProductDocument.</summary>
+public record ProductDocumentDto(
+    Guid Id,
+    Guid InventoryItemId,
+    string Kind,
+    string Name,
+    string? NameEn,
+    string Url,
+    DateOnly? ExpiresAt,
+    bool IsPublic,
+    int SortOrder,
+    bool IsDemo);
 
 // Solo nombre — a propósito no expone Quantity (cantidad por porción, dato interno de receta)
 // ni nada de InventoryItem (stock, costo). El kiosko/tienda pública solo necesita saber qué

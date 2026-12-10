@@ -28,7 +28,7 @@ public interface IFiscalService
     Task<ElectronicInvoiceDto> RefreshAsync(Guid affiliateId, Guid invoiceId);
     Task<string> GetFileUrlAsync(Guid affiliateId, Guid invoiceId, string kind);
     /// <summary>Notificación del proveedor. Devuelve false si la llave no corresponde a este negocio.</summary>
-    Task<bool> HandleWebhookAsync(Guid affiliateId, string payload, string? apiKey);
+    Task<bool> HandleWebhookAsync(Guid affiliateId, string providerKey, string payload, string? apiKey);
     /// <summary>Consulta al proveedor los comprobantes que siguen en proceso. Lo llama el worker.</summary>
     Task<int> SyncPendingAsync(CancellationToken ct);
 }
@@ -39,14 +39,14 @@ public class FiscalService : IFiscalService
     private const decimal LargeConsumerLimit = 250_000m;
 
     private readonly AppDbContext _db;
-    private readonly IFiscalProvider _provider;
+    private readonly IFiscalProviderResolver _providers;
     private readonly ILogger<FiscalService> _logger;
     private readonly string _secret;
 
-    public FiscalService(AppDbContext db, IFiscalProvider provider, IConfiguration config, ILogger<FiscalService> logger)
+    public FiscalService(AppDbContext db, IFiscalProviderResolver providers, IConfiguration config, ILogger<FiscalService> logger)
     {
         _db = db;
-        _provider = provider;
+        _providers = providers;
         _logger = logger;
         _secret = config["Jwt:Key"] ?? "MaalcaSecretKey12345678901234567890";
     }
@@ -61,12 +61,16 @@ public class FiscalService : IFiscalService
             .GroupBy(i => i.Status).Select(g => new { g.Key, N = g.Count() }).ToListAsync();
         int Count(string s) => counts.FirstOrDefault(c => c.Key == s)?.N ?? 0;
 
+        var env = profile?.Environment ?? "sandbox";
+        var current = _providers.For(profile?.Provider);
         return new FiscalOverviewDto(
-            _provider.IsConfigured(profile?.Environment ?? "sandbox"),
+            current.IsConfigured(env),
             profile is null ? null : ToDto(profile),
             sequences.Select(x => ToDto(x)).ToList(),
-            WebhookUrl(publicBaseUrl, affiliateId),
-            Count("processing") + Count("queued"), Count("rejected"), Count("failed"));
+            WebhookUrl(publicBaseUrl, affiliateId, current.Key),
+            Count("processing") + Count("queued"), Count("rejected"), Count("failed"),
+            // Selector del dashboard: todos los proveedores registrados y si la plataforma tiene credenciales para este ambiente.
+            _providers.All.Select(p => new FiscalProviderOptionDto(p.Key, p.DisplayName, p.IsConfigured(env))).ToList());
     }
 
     public async Task<FiscalProfileDto> UpsertProfileAsync(Guid affiliateId, FiscalProfileRequest r, string? by)
@@ -93,6 +97,24 @@ public class FiscalService : IFiscalService
         if (!isNew && profile.Status != "draft" && (rnc != profile.Rnc || env != profile.Environment))
             throw new ArgumentException("Con la empresa ya registrada no se puede cambiar el RNC ni el ambiente.");
 
+        // Proveedor: solo uno registrado en la plataforma. Cambiarlo deja el perfil en borrador (hay que dar de alta la
+        // empresa con el certificado en el nuevo proveedor); las secuencias se conservan y cada comprobante ya emitido
+        // sigue consultándose con el proveedor que lo emitió (ElectronicInvoice.Provider).
+        var providerKey = _providers.For(r.Provider ?? profile.Provider).Key;
+        if (!isNew && providerKey != profile.Provider)
+        {
+            profile.Status = "draft";
+            profile.ProviderCompanyId = null;
+            profile.ProviderRegisteredAt = null;
+            profile.ReceptionUrl = null;
+            profile.ApprovalUrl = null;
+            profile.AuthenticationUrl = null;
+            profile.CertificateIssuer = null;
+            profile.CertificateStartsAt = null;
+            profile.CertificateExpiresAt = null;
+        }
+        profile.Provider = providerKey;
+
         profile.Rnc = rnc;
         profile.LegalName = r.LegalName.Trim();
         profile.TradeName = Clean(r.TradeName);
@@ -115,7 +137,8 @@ public class FiscalService : IFiscalService
     {
         var profile = await _db.FiscalProfiles.FirstOrDefaultAsync(p => p.AffiliateId == affiliateId)
             ?? throw new ArgumentException("Primero guarda los datos fiscales del negocio.");
-        if (!_provider.IsConfigured(profile.Environment))
+        var provider = _providers.For(profile.Provider);
+        if (!provider.IsConfigured(profile.Environment))
             throw new ArgumentException("La facturación electrónica todavía no está habilitada en la plataforma para este ambiente.");
         ValidateGeo(profile.Province, profile.Municipality);
         if (string.IsNullOrWhiteSpace(r.CertificateBase64) || string.IsNullOrWhiteSpace(r.CertificateFileName))
@@ -125,10 +148,10 @@ public class FiscalService : IFiscalService
         try { Convert.FromBase64String(r.CertificateBase64); }
         catch (FormatException) { throw new ArgumentException("El archivo del certificado no es válido."); }
 
-        var result = await _provider.RegisterCompanyAsync(profile.Environment, new FiscalCompanyRegistration(
+        var result = await provider.RegisterCompanyAsync(profile.Environment, new FiscalCompanyRegistration(
             profile.LegalName, profile.TradeName, profile.Rnc, profile.Address, profile.Province, profile.Municipality, profile.Email,
             r.CertificateFileName!, r.CertificateBase64!, r.CertificatePassword!,
-            WebhookUrl(publicBaseUrl, affiliateId), WebhookSecret(affiliateId)));
+            WebhookUrl(publicBaseUrl, affiliateId, provider.Key), WebhookSecret(affiliateId)));
 
         profile.ProviderCompanyId = result.CompanyId;
         profile.ProviderRegisteredAt = DateTime.UtcNow;
@@ -207,7 +230,7 @@ public class FiscalService : IFiscalService
         var profile = await _db.FiscalProfiles.FirstOrDefaultAsync(p => p.AffiliateId == affiliateId);
         if (profile is null || profile.Status == "draft" || string.IsNullOrEmpty(profile.ProviderCompanyId))
             throw new ArgumentException("Completa la configuración fiscal (datos, certificado y secuencias) antes de emitir.");
-        if (!_provider.IsConfigured(profile.Environment))
+        if (!_providers.For(profile.Provider).IsConfigured(profile.Environment))
             throw new ArgumentException("La facturación electrónica todavía no está habilitada en la plataforma para este ambiente.");
 
         var existing = await FindActiveInvoiceAsync(affiliateId, request.OrderId, request.DocType);
@@ -246,7 +269,7 @@ public class FiscalService : IFiscalService
         var stamp = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(-4)); // hora de Santo Domingo, sin horario de verano
         var invoice = new ElectronicInvoice
         {
-            AffiliateId = affiliateId, OrderId = order.Id, DocType = request.DocType, Status = "queued",
+            AffiliateId = affiliateId, OrderId = order.Id, DocType = request.DocType, Status = "queued", Provider = profile.Provider,
             BuyerRnc = buyerRnc, BuyerName = buyerName, Currency = "DOP", StampDate = stamp,
             Subtotal = totals.TaxedTotal + totals.Exempt, Tax = totals.ItbisTotal, NonBillable = totals.NonBillable, Total = totals.Total,
             PaymentMethod = PaymentMethodFor(order),
@@ -332,26 +355,24 @@ public class FiscalService : IFiscalService
 
     // ── Webhook y worker ────────────────────────────────────────────────────────────────────────────────────────
 
-    public async Task<bool> HandleWebhookAsync(Guid affiliateId, string payload, string? apiKey)
+    public async Task<bool> HandleWebhookAsync(Guid affiliateId, string providerKey, string payload, string? apiKey)
     {
-        // Alanube prueba la URL al registrar la empresa con {"message":"Test message"}: se responde 200 sin tocar nada.
-        if (IsProviderTestMessage(payload)) return true;
+        IFiscalProvider provider;
+        try { provider = _providers.For(providerKey); }
+        catch (ArgumentException) { return false; }
+        // El proveedor prueba la URL al registrar la empresa: se responde 200 sin tocar nada.
+        if (provider.IsWebhookTestMessage(payload)) return true;
         if (!SecretsEqual(apiKey, WebhookSecret(affiliateId))) return false;
 
         var evt = new FiscalWebhookEvent { AffiliateId = affiliateId, Payload = payload.Length > 20000 ? payload[..20000] : payload };
         _db.FiscalWebhookEvents.Add(evt);
         try
         {
-            string? providerId = null;
-            if (!string.IsNullOrWhiteSpace(payload))
-            {
-                using var doc = JsonDocument.Parse(payload);
-                providerId = AlanubeProvider.FindString(doc.RootElement, "documentId") ?? AlanubeProvider.FindString(doc.RootElement, "id");
-            }
+            var providerId = provider.ParseWebhookDocumentId(payload);
 
-            // El webhook es un aviso: el estado real se vuelve a pedir al proveedor.
+            // El webhook es un aviso: el estado real se vuelve a pedir al proveedor (el del comprobante).
             var invoice = providerId is null ? null
-                : await _db.ElectronicInvoices.FirstOrDefaultAsync(i => i.AffiliateId == affiliateId && i.ProviderId == providerId);
+                : await _db.ElectronicInvoices.FirstOrDefaultAsync(i => i.AffiliateId == affiliateId && i.ProviderId == providerId && i.Provider == provider.Key);
             var profile = invoice is null ? null : await _db.FiscalProfiles.AsNoTracking().FirstOrDefaultAsync(p => p.AffiliateId == affiliateId);
             if (invoice is not null && profile is not null) await PullAsync(invoice, profile, "webhook");
             evt.Handled = invoice is not null;
@@ -400,7 +421,7 @@ public class FiscalService : IFiscalService
             lines, totals);
         try
         {
-            var result = await _provider.EmitAsync(new FiscalAccount(profile.Environment, profile.ProviderCompanyId), document);
+            var result = await _providers.For(invoice.Provider).EmitAsync(new FiscalAccount(profile.Environment, profile.ProviderCompanyId), document);
             Apply(invoice, result, "api");
             // Aceptado o rechazado ya en la primera respuesta es posible; si no, queda en proceso para el worker.
             if (invoice.Status == "queued") invoice.Status = "processing";
@@ -422,7 +443,11 @@ public class FiscalService : IFiscalService
 
     private async Task PullAsync(ElectronicInvoice invoice, FiscalProfile profile, string source)
     {
-        var result = await _provider.GetDocumentAsync(new FiscalAccount(profile.Environment, profile.ProviderCompanyId), invoice.DocType, invoice.ProviderId!);
+        // Cada comprobante se consulta con el proveedor que lo emitió, aunque el negocio haya cambiado de proveedor.
+        // La cuenta (empresa) es la del perfil solo si sigue siendo el mismo proveedor; si no, el id de empresa ya no aplica.
+        var provider = _providers.For(invoice.Provider);
+        var companyId = profile.Provider == invoice.Provider ? profile.ProviderCompanyId : null;
+        var result = await provider.GetDocumentAsync(new FiscalAccount(profile.Environment, companyId), invoice.DocType, invoice.ProviderId!);
         Apply(invoice, result, source);
         await _db.SaveChangesAsync();
     }
@@ -523,25 +548,17 @@ RETURNING ""NextNumber"" - 1;";
         return 8;
     }
 
-    private static bool IsProviderTestMessage(string payload)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(payload);
-            return doc.RootElement.ValueKind == JsonValueKind.Object
-                && doc.RootElement.TryGetProperty("message", out var m)
-                && m.ValueKind == JsonValueKind.String && m.GetString() == "Test message";
-        }
-        catch (JsonException) { return false; }
-    }
-
     private string WebhookSecret(Guid affiliateId) =>
         Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(_secret), Encoding.UTF8.GetBytes("fiscal-webhook|" + affiliateId)));
 
     private static bool SecretsEqual(string? given, string expected) =>
         given is not null && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(expected));
 
-    private static string WebhookUrl(string baseUrl, Guid affiliateId) => $"{baseUrl.TrimEnd('/')}/api/webhooks/alanube/{affiliateId}";
+    // Alanube conserva su ruta de siempre (las empresas ya registradas la tienen); otros proveedores usan la genérica.
+    private static string WebhookUrl(string baseUrl, Guid affiliateId, string providerKey) =>
+        providerKey == AlanubeProvider.ProviderKey
+            ? $"{baseUrl.TrimEnd('/')}/api/webhooks/alanube/{affiliateId}"
+            : $"{baseUrl.TrimEnd('/')}/api/webhooks/fiscal/{providerKey}/{affiliateId}";
 
     private static string Digits(string? s) => new((s ?? string.Empty).Where(char.IsDigit).ToArray());
     // Provincia (PP0000) y municipio (PPMM00) como códigos del catálogo de Alanube/DGII; el catálogo completo vive en la web.
@@ -561,7 +578,7 @@ RETURNING ""NextNumber"" - 1;";
     private static FiscalProfileDto ToDto(FiscalProfile p) => new(
         p.Rnc, p.LegalName, p.TradeName, p.Address, p.Province, p.Municipality, p.Email, p.Environment, p.Status,
         p.DefaultBillingIndicator, p.DefaultGoodService, p.ReceptionUrl, p.ApprovalUrl, p.AuthenticationUrl,
-        p.CertificateIssuer, p.CertificateStartsAt, p.CertificateExpiresAt);
+        p.CertificateIssuer, p.CertificateStartsAt, p.CertificateExpiresAt, p.Provider);
 
     private static FiscalSequenceDto ToDto(FiscalSequence s) => new(
         s.DocType, s.NextNumber, s.LastNumber, Math.Max(0, s.LastNumber - s.NextNumber + 1), s.ExpiresOn, s.IsActive);
