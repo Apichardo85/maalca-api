@@ -32,6 +32,16 @@ public class PublicCatalogService : IPublicCatalogService
         return await MapToAffiliatePublicDtoAsync(affiliate);
     }
 
+    public async Task<AffiliatePublicDto?> GetAffiliateProfileForOwnerAsync(Guid affiliateId)
+    {
+        // El editor de Diseño necesita lo guardado (FAQ, pasos, horario, galería...) aunque la
+        // página esté despublicada o suspendida. Leerlo de GetAffiliateBySlugAsync lo dejaba en
+        // blanco en esos casos, y guardar Contenido desde ahí borraba lo que el dueño tenía.
+        var affiliate = await _db.Affiliates.FirstOrDefaultAsync(a => a.Id == affiliateId);
+        if (affiliate == null) return null;
+        return await MapToAffiliatePublicDtoAsync(affiliate);
+    }
+
     public async Task<PublicCatalogResponse?> GetCatalogAsync(string slug, Guid? screenId = null)
     {
         // Este catálogo sirve a dos públicos distintos: la página pública /{slug} (y el kiosko y

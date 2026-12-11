@@ -3469,6 +3469,24 @@ app.MapPost("/api/onboarding", async (HttpContext ctx, IOnboardingService onboar
 });
 
 // ============ AFFILIATE PROFILE UPDATE ============
+// GET del perfil para el panel del dueño: lo mismo que /api/public/affiliates/{slug} pero sin
+// depender de Published. Diseño lo usa para cargar Contenido aunque el espacio esté despublicado.
+app.MapGet("/api/affiliates/{id}/profile", async (HttpContext ctx, IPublicCatalogService catalogService, Guid id) =>
+{
+    var activeAffiliate = ctx.User.FindFirst("active_affiliate_id")?.Value;
+    if (activeAffiliate != id.ToString())
+        return Results.Forbid();
+
+    var role = ctx.User.FindFirst("role")?.Value;
+    if (role == "Staff")
+        return Results.Forbid();
+
+    var profile = await catalogService.GetAffiliateProfileForOwnerAsync(id);
+    return profile is null
+        ? Results.NotFound(new { error = new { code = "NOT_FOUND", message = "Affiliate not found" } })
+        : Results.Ok(profile);
+});
+
 app.MapMethods("/api/affiliates/{id}/profile", new[] { "PATCH" },
     async (HttpContext ctx, IAffiliateService affiliateService,
            Guid id, UpdateAffiliateProfileRequest request) =>
