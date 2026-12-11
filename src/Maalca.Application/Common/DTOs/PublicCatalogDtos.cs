@@ -101,7 +101,8 @@ public record CatalogItemDto(
     bool? TrackStock = null,                    // InventoryItem only — true = Stock es real (mostrar Agotado/Quedan N); null/false = sin control
     RetailAttributesDto? Retail = null,         // InventoryItem only — atributos de tienda (null en Product/Service)
     string? Barcode = null,                     // InventoryItem only — UPC/EAN para lector de código de barras (kiosko/POS)
-    IReadOnlyList<ProductDocumentDto>? Documents = null // InventoryItem only — fichas/registros/certificados públicos; null = ninguno
+    IReadOnlyList<ProductDocumentDto>? Documents = null, // InventoryItem only — fichas/registros/certificados públicos; null = ninguno
+    bool? IsPubliclyVisible = null              // Dashboard: si sale en la página pública. En el catálogo público siempre es true (filtra por esto).
 );
 
 /// <summary>Documento de producto (ficha técnica, registro sanitario, certificado, manual). Ver ProductDocument.</summary>

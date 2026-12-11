@@ -79,7 +79,9 @@ public record SpaceItemDto(
     decimal? Price = null,
     IReadOnlyList<string>? WeekDays = null,     // Product only
     string? NameEn = null,                      // Product only
-    string? DescriptionEn = null                // Product only
+    string? DescriptionEn = null,               // Product only
+    bool? Visible = null,                       // IsPubliclyVisible: sale o no en la página pública (independiente de Active)
+    bool? PriceOnRequest = null                 // InventoryItem only — "precio bajo consulta"
 );
 
 public record ProgressDto(

@@ -1285,8 +1285,10 @@ public class InventoryService : IInventoryService
                 newItem.InternalCode = $"INT-{newItem.Id.ToString()[..8].ToUpperInvariant()}";
                 if (isRetail) ApplyRetailCells(newItem, cols, rowNum);
                 // Un producto sin precio (en Clover suelen ser apuntes de caja, clientes o atajos) entra OCULTO:
-                // el dueño lo revisa y lo publica a mano. Nunca sale a la tienda pública con $0 por accidente.
-                if (newItem.UnitPrice <= 0) newItem.IsPubliclyVisible = false;
+                // el dueño lo revisa y lo publica a mano desde Catálogo. Nunca sale a la tienda pública con $0
+                // por accidente. Excepción: "precio bajo consulta" — no tiene precio a propósito y no se vende
+                // por carrito, así que entra visible como cualquier otro producto.
+                if (newItem.UnitPrice <= 0 && !newItem.PriceOnRequest) newItem.IsPubliclyVisible = false;
                 _context.InventoryItems.Add(newItem);
             }
             created++;
