@@ -147,13 +147,16 @@ public class RouteService : IRouteService
             if (_db.Entry(gone).State != EntityState.Detached && _db.Entry(gone).State != EntityState.Added)
                 _db.RouteTemplateStops.Remove(gone);
         }
+        var tracked = _db.Entry(template).State != EntityState.Detached;
         for (var i = 0; i < wanted.Count; i++)
         {
             var stop = template.Stops.FirstOrDefault(s => s.CustomerId == wanted[i]);
             if (stop is null)
             {
-                stop = new RouteTemplateStop { AffiliateId = affiliateId, CustomerId = wanted[i] };
-                template.Stops.Add(stop);
+                // DbSet.Add explícito por la misma razón que en ReplaceStopsAsync.
+                stop = new RouteTemplateStop { AffiliateId = affiliateId, TemplateId = template.Id, CustomerId = wanted[i] };
+                if (tracked) _db.RouteTemplateStops.Add(stop); // EF la agrega también a template.Stops
+                else template.Stops.Add(stop);
             }
             stop.SortOrder = i + 1;
         }
@@ -981,13 +984,17 @@ public class RouteService : IRouteService
             if (_db.Entry(gone).State != EntityState.Detached && _db.Entry(gone).State != EntityState.Added)
                 _db.RouteStops.Remove(gone);
         }
+        var tracked = _db.Entry(route).State != EntityState.Detached;
         for (var i = 0; i < wanted.Count; i++)
         {
             var stop = route.Stops.FirstOrDefault(s => s.CustomerId == wanted[i]);
             if (stop is null)
             {
-                stop = new RouteStop { AffiliateId = affiliateId, CustomerId = wanted[i] };
-                route.Stops.Add(stop);
+                // DbSet.Add explícito: el Id viene asignado por BaseEntity y, en una ruta que ya existe, EF tomaría la
+                // parada nueva por una existente (UPDATE de 0 filas → DbUpdateConcurrencyException).
+                stop = new RouteStop { AffiliateId = affiliateId, RouteId = route.Id, CustomerId = wanted[i] };
+                if (tracked) _db.RouteStops.Add(stop); // EF la agrega también a route.Stops
+                else route.Stops.Add(stop);
             }
             stop.SortOrder = i + 1;
         }
