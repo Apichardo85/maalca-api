@@ -154,11 +154,19 @@ public class PriceListService : IPriceListService
 
         // Reemplazo completo: lo que no viene se quita, lo que viene se crea o actualiza.
         foreach (var existing in list.Items.Where(e => !ids.Contains(e.ItemId)).ToList()) _db.PriceListItems.Remove(existing);
+        var tracked = _db.Entry(list).State != EntityState.Detached;
         foreach (var w in wanted)
         {
             var existing = list.Items.FirstOrDefault(e => e.ItemId == w.ItemId);
             if (existing is not null) { existing.Price = Math.Round(w.Price, 2); existing.UpdatedAt = DateTime.UtcNow; }
-            else list.Items.Add(new PriceListItem { PriceListId = list.Id, ItemId = w.ItemId, Price = Math.Round(w.Price, 2) });
+            else
+            {
+                // DbSet.Add explícito: el Id viene asignado por BaseEntity y, en una lista que ya existe, EF tomaría el
+                // precio nuevo por uno existente (UPDATE de 0 filas → DbUpdateConcurrencyException).
+                var created = new PriceListItem { PriceListId = list.Id, ItemId = w.ItemId, Price = Math.Round(w.Price, 2) };
+                if (tracked) _db.PriceListItems.Add(created); // EF lo agrega también a list.Items
+                else list.Items.Add(created);
+            }
         }
     }
 

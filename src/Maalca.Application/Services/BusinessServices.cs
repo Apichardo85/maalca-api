@@ -1945,8 +1945,10 @@ public class InvoiceService : IInvoiceService
         {
             // Igual criterio que CreateInvoiceAsync: el total nunca se confía al request, se
             // recalcula acá a partir de las líneas reales.
+            // AddRange explícito: las líneas nuevas ya traen Id y, puestas solo en existing.Items, EF las tomaría por
+            // existentes (UPDATE de 0 filas → DbUpdateConcurrencyException).
             _context.InvoiceItems.RemoveRange(existing.Items);
-            existing.Items = items.Select(i => new InvoiceItem
+            var newItems = items.Select(i => new InvoiceItem
             {
                 Id = Guid.NewGuid(),
                 InvoiceId = existing.Id,
@@ -1955,7 +1957,8 @@ public class InvoiceService : IInvoiceService
                 UnitPrice = i.UnitPrice,
                 Total = i.Quantity * i.UnitPrice,
             }).ToList();
-            existing.Subtotal = existing.Items.Sum(i => i.Total);
+            _context.InvoiceItems.AddRange(newItems); // EF las agrega también a existing.Items
+            existing.Subtotal = newItems.Sum(i => i.Total);
             existing.Total = existing.Subtotal + existing.Tax;
         }
         else
