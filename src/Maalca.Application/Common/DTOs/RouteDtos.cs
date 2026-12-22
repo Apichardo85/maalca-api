@@ -9,7 +9,7 @@ public record UpsertVehicleRequest(
     Guid? DriverId = null, string? Status = null, bool IsActive = true, string? Notes = null);
 
 public record RouteStopDto(
-    Guid Id, Guid CustomerId, string CustomerName, string? CustomerPhone, string? CustomerAddress,
+    Guid Id, Guid? CustomerId, string CustomerName, string? CustomerPhone, string? CustomerAddress,
     int SortOrder, string Status, DateTime? VisitedAt, string? Notes,
     DateTime? ArrivedAt = null, DateTime? DepartedAt = null, decimal? CustomerLat = null, decimal? CustomerLng = null,
     string Kind = "delivery");
@@ -52,7 +52,7 @@ public record RegisterDeliveryRequest(
 public record DeliveryItemDto(Guid? ItemId, string Description, decimal Quantity, decimal UnitPrice, decimal LineTotal);
 
 public record DeliveryDto(
-    Guid Id, Guid RouteStopId, Guid CustomerId, DateTime DeliveredAt,
+    Guid Id, Guid RouteStopId, Guid? CustomerId, DateTime DeliveredAt,
     IReadOnlyList<DeliveryItemDto> Items, decimal Total,
     Guid? PaymentId, decimal? PaymentAmount, string? ReceivedBy, string? Notes,
     Guid? InvoiceId = null, string? InvoiceNumber = null);

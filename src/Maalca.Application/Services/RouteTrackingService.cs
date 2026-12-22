@@ -108,7 +108,7 @@ public class RouteTrackingService : IRouteTrackingService
                 r.Id, r.Name, r.Vehicle?.Plate,
                 r.DriverId.HasValue && driverNames.TryGetValue(r.DriverId.Value, out var dn) ? dn : null,
                 r.Stops.Count, r.Stops.Count(s => s.Status != "pending"),
-                next?.Id, next is not null && customerNames.TryGetValue(next.CustomerId, out var cn) ? cn : null, next?.ArrivedAt,
+                next?.Id, next?.CustomerId is Guid nextCustomer && customerNames.TryGetValue(nextCustomer, out var cn) ? cn : null, next?.ArrivedAt,
                 pos?.Lat, pos?.Lng, pos?.RecordedAt,
                 pos is null ? null : (int)Math.Max(0, (now - pos.RecordedAt).TotalSeconds));
         }).ToList();

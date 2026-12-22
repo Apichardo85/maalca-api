@@ -24,7 +24,15 @@ public class DeliveryRoute : AuditableEntity
     /// <summary>Ruta fija de la que salió (null si se armó a mano). Única por (plantilla, fecha): evita duplicar el día.</summary>
     public Guid? TemplateId { get; set; }
 
+    /// <summary>Código del enlace para pedir recogida en esta ruta: /{slug}/r/{código}.</summary>
+    public string? PublicCode { get; set; }
+    public bool AcceptsPublicRequests { get; set; }
+    public Guid? PickupZoneId { get; set; }
+    public TimeOnly? WindowStart { get; set; }
+    public TimeOnly? WindowEnd { get; set; }
+
     public Affiliate? Affiliate { get; set; }
+    public ServiceZone? PickupZone { get; set; }
     public Vehicle? Vehicle { get; set; }
     public ICollection<RouteStop> Stops { get; set; } = new List<RouteStop>();
 }

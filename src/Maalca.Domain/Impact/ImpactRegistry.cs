@@ -111,6 +111,11 @@ public static class ImpactRegistry
         ["ExternalCheckout"] = new(
             R(Rd, "Cambia a dónde va el dinero de las donaciones: solo el admin, con el link confirmado por el cliente.", "Changes where donation money goes: admin only, with the link confirmed by the customer.", Public, Orders),
             F((new[] { "DisplayMode", "ProgressSource" }, R(G, null, null, Public)))),
+        // Embarques: el tarifario es lo que se cobra en la puerta; las zonas deciden desde dónde se aceptan solicitudes.
+        ["CargoRate"] = new(R(G, null, null, Public, Panel), F(
+            (new[] { "Price", "RegisteredPrice", "Unit", "DestinationZoneId", "IsActive" },
+                R(Y, "Cambia lo que se cotiza y se cobra por bulto desde ahora; lo ya recogido no cambia. Confirma con el cliente.", "Changes what is quoted and charged per piece from now on; what was already picked up does not change. Confirm with the customer.", Public, Panel, Receipts)))),
+        ["ServiceZone"] = new(R(Y, "Decide dónde recoge y entrega el negocio: apagar una zona deja de aceptar solicitudes ahí. Confirma con el cliente.", "Decides where the business picks up and delivers: turning a zone off stops accepting requests there. Confirm with the customer.", Public, Panel), F()),
     };
 
     /// <summary>Regla que aplica a un campo (o la general de la entidad si field es null o no tiene propia).</summary>

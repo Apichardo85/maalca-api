@@ -19,7 +19,7 @@ public record UpsertContractRequest(
 
 /// <summary>Pago o abono. InvoiceId null = abono a cuenta.</summary>
 public record PaymentDto(
-    Guid Id, Guid CustomerId, Guid? InvoiceId, string? InvoiceNumber, decimal Amount, string Method,
+    Guid Id, Guid? CustomerId, Guid? InvoiceId, string? InvoiceNumber, decimal Amount, string Method,
     DateTime PaidAt, string? Notes, string? RegisteredBy, DateTime CreatedAt);
 
 /// <summary>Method: cash | transfer. IdempotencyKey: la genera el celular una vez por cobro; un reintento con la

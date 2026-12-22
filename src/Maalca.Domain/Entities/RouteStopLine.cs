@@ -7,6 +7,7 @@ namespace Maalca.Domain.Entities;
 /// ("3 cajas", "1 estufa"). Es el estimado; lo real queda en Delivery/DeliveryItem al registrar la
 /// parada. Comparar ambos es lo que evita que una ruta "se descuadre".
 /// </summary>
+[Obsolete("Sin uso. Lo declarado vive en PickupRequestLine; la tabla se retira en un despliegue de limpieza aparte.")]
 public class RouteStopLine : BaseEntity
 {
     public Guid AffiliateId { get; set; }

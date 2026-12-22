@@ -24,7 +24,7 @@ public class DeliveryBillingService : IDeliveryBillingService
         var (deliveries, customers) = await LoadUnbilledAsync(affiliateId, null);
 
         var rows = new List<UnbilledCustomerDto>();
-        foreach (var g in deliveries.GroupBy(d => d.CustomerId))
+        foreach (var g in deliveries.GroupBy(d => d.CustomerId!.Value))
         {
             if (!customers.TryGetValue(g.Key, out var c)) continue;
             var dated = g.Select(d => (Date: DeliveryInvoicing.LocalDate(d.DeliveredAt), Total: Total(d))).ToList();
@@ -63,7 +63,7 @@ public class DeliveryBillingService : IDeliveryBillingService
         var created = new List<(Invoice Invoice, string CustomerName, int Count)>();
         var now = DateTime.UtcNow;
 
-        foreach (var g in deliveries.GroupBy(d => d.CustomerId))
+        foreach (var g in deliveries.GroupBy(d => d.CustomerId!.Value))
         {
             if (!customers.TryGetValue(g.Key, out var c)) continue;
             var oldest = g.Min(d => DeliveryInvoicing.LocalDate(d.DeliveredAt));
@@ -141,17 +141,17 @@ public class DeliveryBillingService : IDeliveryBillingService
 
     private static decimal Total(Delivery d) => d.Items.Sum(i => Math.Round(i.Quantity * i.UnitPrice, 2, MidpointRounding.AwayFromZero));
 
-    /// <summary>Entregas sin factura y con al menos un producto, y los clientes a los que pertenecen.</summary>
+    /// <summary>Entregas a clientes (las recogidas no se facturan por ciclo) sin factura y con al menos un producto, y los clientes a los que pertenecen.</summary>
     private async Task<(List<Delivery> deliveries, Dictionary<Guid, Customer> customers)> LoadUnbilledAsync(
         Guid affiliateId, IReadOnlyList<Guid>? customerIds, bool track = false)
     {
         var q = _db.Deliveries.Include(d => d.Items)
-            .Where(d => d.AffiliateId == affiliateId && d.InvoiceId == null && d.Items.Any());
-        if (customerIds is not null) q = q.Where(d => customerIds.Contains(d.CustomerId));
+            .Where(d => d.AffiliateId == affiliateId && d.InvoiceId == null && d.CustomerId != null && d.Items.Any());
+        if (customerIds is not null) q = q.Where(d => customerIds.Contains(d.CustomerId!.Value));
         if (!track) q = q.AsNoTracking();
         var deliveries = await q.OrderBy(d => d.DeliveredAt).Take(20_000).ToListAsync();
 
-        var ids = deliveries.Select(d => d.CustomerId).Distinct().ToList();
+        var ids = deliveries.Select(d => d.CustomerId!.Value).Distinct().ToList();
         var customers = await _db.Customers.AsNoTracking()
             .Where(c => c.AffiliateId == affiliateId && ids.Contains(c.Id))
             .ToDictionaryAsync(c => c.Id);

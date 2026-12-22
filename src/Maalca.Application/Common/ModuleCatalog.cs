@@ -130,6 +130,12 @@ public static class ModuleCatalog
         new ModuleDefinition("servicelog", "Registro de servicios", "Service log",
             "Cuenta lo que sirves (comidas, visitas, asistencia) con un toque en la tablet, sin datos personales.", "Count what you serve (meals, visits, attendance) with one tap on a tablet, no personal data.",
             null, null, PlanTier.Growth, new[] { "community" }),
+        // Embarques: compañías de envíos (ver Embarques.cs). Solo para su propio tipo de negocio, que llega en la fase 2:
+        // hasta entonces ningún negocio lo ve. En Starter como vehicles y works, los otros módulos propios de un tipo;
+        // en un nivel pagado entraría al reparto de QuoteService y bajaría el precio público de los demás módulos.
+        new ModuleDefinition("embarques", "Embarques", "Cargo pickups",
+            "Solicitudes de recogida, rutas, tarifario y seguimiento de cada envío.", "Pickup requests, routes, rates and tracking for every shipment.",
+            new[] { "embarque" }, null, PlanTier.Starter),
     };
 
     private static readonly Dictionary<string, ModuleDefinition> ByToken =

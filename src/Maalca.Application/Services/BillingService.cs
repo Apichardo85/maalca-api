@@ -56,8 +56,9 @@ public class BillingService : IBillingService
             .Select(i => new { i.CustomerId, i.Id, i.InvoiceNumber, i.Total, i.Status, i.IssueDate, i.DueDate, i.PaidDate, i.CreatedAt })
             .ToListAsync();
         var payments = await _db.Payments.AsNoTracking()
-            .Where(p => p.AffiliateId == affiliateId)
-            .Select(p => new { p.CustomerId, p.Id, p.InvoiceId, p.Amount, p.PaidAt, p.Method, p.Notes })
+            // Un cobro de recogida sin cliente registrado no pertenece a ninguna cuenta por cobrar.
+            .Where(p => p.AffiliateId == affiliateId && p.CustomerId != null)
+            .Select(p => new { CustomerId = p.CustomerId!.Value, p.Id, p.InvoiceId, p.Amount, p.PaidAt, p.Method, p.Notes })
             .ToListAsync();
 
         var invoicesByCustomer = invoices.ToLookup(i => i.CustomerId);

@@ -11,12 +11,18 @@ public class Delivery : BaseEntity
 {
     public Guid AffiliateId { get; set; }
     public Guid RouteStopId { get; set; }
-    public Guid CustomerId { get; set; }
+    /// <summary>Null en una recogida: quien envía no es cliente hasta que se registra.</summary>
+    public Guid? CustomerId { get; set; }
     public DateTime DeliveredAt { get; set; } = DateTime.UtcNow;
     /// <summary>Factura generada por esta entrega (si el negocio factura por entrega). Sin FK todavía.</summary>
     public Guid? InvoiceId { get; set; }
     /// <summary>Pago cobrado en el momento, si hubo. Sin FK todavía.</summary>
     public Guid? PaymentId { get; set; }
+    /// <summary>
+    /// Forma de pago acordada en la puerta. "pay_at_destination" (paga en RD) NO crea un Payment: ese dinero todavía no
+    /// entró, y los tableros suman todos los Payment como cobrado. Null en las entregas de siempre.
+    /// </summary>
+    public string? PaymentMethod { get; set; }
     /// <summary>Quién recibió en el cliente (nombre), como constancia.</summary>
     public string? ReceivedBy { get; set; }
     public string? Notes { get; set; }

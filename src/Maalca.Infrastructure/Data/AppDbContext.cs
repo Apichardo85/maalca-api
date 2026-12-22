@@ -139,7 +139,17 @@ public class AppDbContext : DbContext
     public DbSet<Vehicle> Vehicles => Set<Vehicle>();
     public DbSet<DeliveryRoute> DeliveryRoutes => Set<DeliveryRoute>();
     public DbSet<RouteStop> RouteStops => Set<RouteStop>();
+#pragma warning disable CS0618 // Sin uso, pero la tabla sigue en la base hasta el despliegue de limpieza.
     public DbSet<RouteStopLine> RouteStopLines => Set<RouteStopLine>();
+#pragma warning restore CS0618
+    public DbSet<ServiceZone> ServiceZones => Set<ServiceZone>();
+    public DbSet<CargoRate> CargoRates => Set<CargoRate>();
+    public DbSet<PickupRequest> PickupRequests => Set<PickupRequest>();
+    public DbSet<PickupRequestLine> PickupRequestLines => Set<PickupRequestLine>();
+    public DbSet<ShipmentPiece> ShipmentPieces => Set<ShipmentPiece>();
+    public DbSet<TrackingLink> TrackingLinks => Set<TrackingLink>();
+    public DbSet<NotificationSubscription> NotificationSubscriptions => Set<NotificationSubscription>();
+    public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
     public DbSet<RouteTemplate> RouteTemplates => Set<RouteTemplate>();
     public DbSet<RouteTemplateStop> RouteTemplateStops => Set<RouteTemplateStop>();
     public DbSet<VehiclePosition> VehiclePositions => Set<VehiclePosition>();
@@ -1989,6 +1999,15 @@ public class AppDbContext : DbContext
             entity.HasIndex(e => new { e.TemplateId, e.RouteDate })
                   .IsUnique()
                   .HasFilter("\"TemplateId\" IS NOT NULL");
+            entity.Property(e => e.PublicCode).HasMaxLength(40);
+            entity.Property(e => e.AcceptsPublicRequests).HasDefaultValue(false);
+            entity.HasOne(e => e.PickupZone)
+                  .WithMany()
+                  .HasForeignKey(e => e.PickupZoneId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => new { e.AffiliateId, e.PublicCode })
+                  .IsUnique()
+                  .HasFilter("\"PublicCode\" IS NOT NULL");
         });
 
         // RouteTemplate -- ruta fija que genera una DeliveryRoute cada día marcado.
@@ -2048,6 +2067,14 @@ public class AppDbContext : DbContext
             entity.HasIndex(e => new { e.RouteId, e.SortOrder });
             entity.HasIndex(e => new { e.AffiliateId, e.CustomerId });
             entity.Property(e => e.Kind).HasMaxLength(20).HasDefaultValue(RouteStopKinds.Delivery);
+            entity.HasOne(e => e.PickupRequest)
+                  .WithMany()
+                  .HasForeignKey(e => e.PickupRequestId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.ToTable(t => t.HasCheckConstraint("CK_RouteStop_KindSubject",
+                "(\"Kind\" = 'delivery' AND \"CustomerId\" IS NOT NULL AND \"PickupRequestId\" IS NULL) OR "
+                + "(\"Kind\" = 'pickup' AND \"PickupRequestId\" IS NOT NULL AND \"CustomerId\" IS NULL)"));
+#pragma warning disable CS0618 // Sin uso, pero siguen en la base hasta el despliegue de limpieza.
             entity.Property(e => e.SubjectType).HasMaxLength(40);
             entity.HasIndex(e => new { e.AffiliateId, e.SubjectType, e.SubjectId });
         });
@@ -2064,6 +2091,7 @@ public class AppDbContext : DbContext
                   .OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(e => new { e.RouteStopId, e.SortOrder });
         });
+#pragma warning restore CS0618
 
         modelBuilder.Entity<Delivery>(entity =>
         {
@@ -2071,6 +2099,7 @@ public class AppDbContext : DbContext
             entity.Property(e => e.ReceivedBy).HasMaxLength(100);
             entity.Property(e => e.RegisteredBy).HasMaxLength(100);
             entity.Property(e => e.IdempotencyKey).HasMaxLength(100);
+            entity.Property(e => e.PaymentMethod).HasMaxLength(20);
             entity.HasOne(e => e.RouteStop)
                   .WithMany()
                   .HasForeignKey(e => e.RouteStopId)
@@ -2096,6 +2125,130 @@ public class AppDbContext : DbContext
                   .WithMany(d => d.Items)
                   .HasForeignKey(e => e.DeliveryId)
                   .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.CargoRate)
+                  .WithMany()
+                  .HasForeignKey(e => e.CargoRateId)
+                  .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.PickupRequestLine)
+                  .WithMany()
+                  .HasForeignKey(e => e.PickupRequestLineId)
+                  .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // ── Embarques (etapa 1) ──────────────────────────────────────────────
+        modelBuilder.Entity<ServiceZone>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(120);
+            entity.Property(e => e.NameEn).HasMaxLength(120);
+            entity.Property(e => e.Purpose).IsRequired().HasMaxLength(20);
+            entity.HasOne(e => e.Affiliate).WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.AffiliateId, e.Purpose, e.SortOrder });
+        });
+
+        modelBuilder.Entity<CargoRate>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).IsRequired().HasMaxLength(120);
+            entity.Property(e => e.NameEn).HasMaxLength(120);
+            entity.Property(e => e.Unit).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Price).HasPrecision(18, 2);
+            entity.Property(e => e.RegisteredPrice).HasPrecision(18, 2);
+            entity.Property(e => e.PromoNote).HasMaxLength(300);
+            entity.Property(e => e.PromoNoteEn).HasMaxLength(300);
+            entity.HasOne(e => e.Affiliate).WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.DestinationZone).WithMany().HasForeignKey(e => e.DestinationZoneId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => new { e.AffiliateId, e.SortOrder });
+        });
+
+        modelBuilder.Entity<PickupRequest>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Channel).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.SenderName).IsRequired().HasMaxLength(120);
+            entity.Property(e => e.SenderPhone).IsRequired().HasMaxLength(30);
+            entity.Property(e => e.SenderEmail).HasMaxLength(200);
+            entity.Property(e => e.SenderAddress).IsRequired().HasMaxLength(300);
+            entity.Property(e => e.RecipientName).IsRequired().HasMaxLength(120);
+            entity.Property(e => e.RecipientPhone).HasMaxLength(30);
+            entity.Property(e => e.RecipientIdNumber).HasMaxLength(30);
+            entity.Property(e => e.EstimatedTotal).HasPrecision(18, 2);
+            entity.Property(e => e.PhotoPath).HasMaxLength(500);
+            entity.Property(e => e.ClaimTokenHash).HasMaxLength(64);
+            entity.Property(e => e.IdempotencyKey).HasMaxLength(100);
+            entity.HasOne(e => e.Affiliate).WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            // Borrar la ruta devuelve sus solicitudes al grupo sin ruta.
+            entity.HasOne(e => e.DeliveryRoute).WithMany().HasForeignKey(e => e.DeliveryRouteId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.PickupZone).WithMany().HasForeignKey(e => e.PickupZoneId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.DestinationZone).WithMany().HasForeignKey(e => e.DestinationZoneId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.Customer).WithMany().HasForeignKey(e => e.CustomerId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.CreatedByMap).WithMany().HasForeignKey(e => e.CreatedByMapId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => new { e.AffiliateId, e.Code }).IsUnique();
+            entity.HasIndex(e => new { e.AffiliateId, e.Status, e.CreatedAt });
+            entity.HasIndex(e => e.ClaimTokenHash).IsUnique().HasFilter("\"ClaimTokenHash\" IS NOT NULL");
+            entity.HasIndex(e => new { e.AffiliateId, e.IdempotencyKey })
+                  .IsUnique()
+                  .HasFilter("\"IdempotencyKey\" IS NOT NULL");
+        });
+
+        modelBuilder.Entity<PickupRequestLine>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Description).IsRequired().HasMaxLength(200);
+            entity.Property(e => e.DeclaredQty).HasPrecision(18, 2);
+            entity.Property(e => e.EstimatedUnitPrice).HasPrecision(18, 2);
+            entity.HasOne(e => e.PickupRequest).WithMany(r => r.Lines).HasForeignKey(e => e.PickupRequestId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.CargoRate).WithMany().HasForeignKey(e => e.CargoRateId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => new { e.PickupRequestId, e.SortOrder });
+        });
+
+        modelBuilder.Entity<ShipmentPiece>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Code).IsRequired().HasMaxLength(30);
+            entity.Property(e => e.Status).IsRequired().HasMaxLength(20);
+            entity.HasOne(e => e.PickupRequest).WithMany().HasForeignKey(e => e.PickupRequestId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.DeliveryItem).WithMany().HasForeignKey(e => e.DeliveryItemId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.AffiliateId, e.Code }).IsUnique();
+        });
+
+        modelBuilder.Entity<TrackingLink>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Token).IsRequired().HasMaxLength(64);
+            entity.HasOne(e => e.Affiliate).WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.PickupRequest).WithMany().HasForeignKey(e => e.PickupRequestId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => e.Token).IsUnique();
+            entity.HasIndex(e => e.PickupRequestId).IsUnique();
+            // Al sumar otro sujeto (Shipment, etapa 2) se agrega su FK a la lista.
+            entity.ToTable(t => t.HasCheckConstraint("CK_TrackingLink_OneSubject", "num_nonnulls(\"PickupRequestId\") = 1"));
+        });
+
+        modelBuilder.Entity<NotificationSubscription>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Channel).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Endpoint).HasMaxLength(1000);
+            entity.Property(e => e.P256dh).HasMaxLength(300);
+            entity.Property(e => e.Auth).HasMaxLength(100);
+            entity.Property(e => e.Email).HasMaxLength(200);
+            entity.Property(e => e.Phone).HasMaxLength(30);
+            entity.Property(e => e.Lang).IsRequired().HasMaxLength(5);
+            entity.HasOne(e => e.TrackingLink).WithMany().HasForeignKey(e => e.TrackingLinkId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.TrackingLinkId, e.Endpoint }).IsUnique().HasFilter("\"Endpoint\" IS NOT NULL");
+            entity.HasIndex(e => new { e.TrackingLinkId, e.Email }).IsUnique().HasFilter("\"Email\" IS NOT NULL");
+        });
+
+        modelBuilder.Entity<NotificationDelivery>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.EventKind).IsRequired().HasMaxLength(20);
+            entity.Property(e => e.Error).HasMaxLength(1000);
+            entity.HasOne(e => e.Subscription).WithMany().HasForeignKey(e => e.SubscriptionId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.RouteStop).WithMany().HasForeignKey(e => e.RouteStopId).OnDelete(DeleteBehavior.Cascade);
+            // NULLS NOT DISTINCT: sin esto, dos avisos sin parada no chocarían y la guarda no serviría.
+            entity.HasIndex(e => new { e.SubscriptionId, e.EventKind, e.RouteStopId }).IsUnique().AreNullsDistinct(false);
         });
 
         // InvoiceItem

@@ -10,7 +10,8 @@ namespace Maalca.Domain.Entities;
 public class Payment : BaseEntity
 {
     public Guid AffiliateId { get; set; }
-    public Guid CustomerId { get; set; }
+    /// <summary>Null si se cobró en una recogida de alguien que no es cliente registrado.</summary>
+    public Guid? CustomerId { get; set; }
     public Guid? InvoiceId { get; set; }
     public decimal Amount { get; set; }
     /// <summary>"cash" | "transfer".</summary>

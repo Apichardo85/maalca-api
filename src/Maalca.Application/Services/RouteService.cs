@@ -390,6 +390,9 @@ public class RouteService : IRouteService
         var route = await LoadRouteAsync(affiliateId, routeId, track: true, restrictDriverId);
         var stop = route?.Stops.FirstOrDefault(s => s.Id == stopId);
         if (route is null || stop is null) return null;
+        // El registro de recogidas (Embarques) todavía no existe: esta operación es solo para paradas de entrega.
+        if (stop.CustomerId is not Guid customerId)
+            throw new InvalidOperationException("Esta parada es una recogida y no se registra como entrega.");
 
         var key = string.IsNullOrWhiteSpace(r.IdempotencyKey) ? null : r.IdempotencyKey.Trim();
         if (key is { Length: > 90 }) throw new ArgumentException("La clave de idempotencia es demasiado larga (máx. 90).");
@@ -443,7 +446,7 @@ public class RouteService : IRouteService
             var anaquel = await _db.Anaqueles.AsNoTracking()
                 .FirstOrDefaultAsync(a => a.Id == r.AnaquelId.Value && a.AffiliateId == affiliateId)
                 ?? throw new ArgumentException("El anaquel no existe en este negocio.");
-            if (anaquel.CustomerId != stop.CustomerId)
+            if (anaquel.CustomerId != customerId)
                 throw new ArgumentException("El anaquel no pertenece al cliente de esta parada.");
         }
 
@@ -456,7 +459,7 @@ public class RouteService : IRouteService
         {
             AffiliateId = affiliateId,
             RouteStopId = stop.Id,
-            CustomerId = stop.CustomerId,
+            CustomerId = customerId,
             DeliveredAt = at,
             ReceivedBy = string.IsNullOrWhiteSpace(r.ReceivedBy) ? null : r.ReceivedBy.Trim(),
             Notes = string.IsNullOrWhiteSpace(r.Notes) ? null : r.Notes.Trim(),
@@ -481,7 +484,7 @@ public class RouteService : IRouteService
                 _db.ContainerMovements.Add(new ContainerMovement
                 {
                     AffiliateId = affiliateId,
-                    CustomerId = stop.CustomerId,
+                    CustomerId = customerId,
                     ContainerTypeId = l.ContainerTypeId,
                     AnaquelId = r.AnaquelId,
                     DeliveryId = delivery.Id,
@@ -503,7 +506,7 @@ public class RouteService : IRouteService
             payment = new Payment
             {
                 AffiliateId = affiliateId,
-                CustomerId = stop.CustomerId,
+                CustomerId = customerId,
                 Amount = payAmount.Value,
                 Method = payMethod,
                 PaidAt = at,
@@ -521,7 +524,7 @@ public class RouteService : IRouteService
         if (delivery.Items.Count > 0)
         {
             var creditDays = await _db.Customers.AsNoTracking()
-                .Where(c => c.Id == stop.CustomerId).Select(c => c.CreditDays).FirstOrDefaultAsync();
+                .Where(c => c.Id == customerId).Select(c => c.CreditDays).FirstOrDefaultAsync();
             if (creditDays == 0)
             {
                 var invoiceLines = DeliveryInvoicing.BuildLines(delivery.Items);
@@ -534,7 +537,7 @@ public class RouteService : IRouteService
                     {
                         Id = Guid.NewGuid(),
                         AffiliateId = affiliateId,
-                        CustomerId = stop.CustomerId,
+                        CustomerId = customerId,
                         InvoiceNumber = DeliveryInvoicing.NewInvoiceNumber(),
                         Subtotal = subtotal,
                         Tax = taxAmount,
@@ -584,7 +587,7 @@ public class RouteService : IRouteService
             await _audit.LogAsync(affiliateId, "invoice.created", "Invoice", invoice.Id,
                 $"Factura {invoice.InvoiceNumber} por {invoice.Total:N2}: entrega de contado en ruta {route.Name}", actorId, actorName);
 
-        var balance = await _containers.GetBalanceAsync(affiliateId, stop.CustomerId);
+        var balance = await _containers.GetBalanceAsync(affiliateId, customerId);
         return new RegisterDeliveryResultDto(ToDto(delivery, payment?.Amount, invoice?.InvoiceNumber), false, balance);
     }
 
@@ -678,7 +681,7 @@ public class RouteService : IRouteService
         var route = await LoadRouteAsync(affiliateId, routeId, track: false, restrictDriverId);
         if (route is null) return null;
 
-        var customerIds = route.Stops.Select(s => s.CustomerId).Distinct().ToList();
+        var customerIds = route.Stops.Where(s => s.CustomerId.HasValue).Select(s => s.CustomerId!.Value).Distinct().ToList();
         var customers = await _db.Customers.AsNoTracking()
             .Where(c => c.AffiliateId == affiliateId && customerIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id);
 
@@ -715,9 +718,9 @@ public class RouteService : IRouteService
         var invoices = await _db.Invoices.AsNoTracking()
             .Where(i => i.AffiliateId == affiliateId && customerIds.Contains(i.CustomerId)).ToListAsync();
         var payments = await _db.Payments.AsNoTracking()
-            .Where(p => p.AffiliateId == affiliateId && customerIds.Contains(p.CustomerId)).ToListAsync();
+            .Where(p => p.AffiliateId == affiliateId && p.CustomerId != null && customerIds.Contains(p.CustomerId.Value)).ToListAsync();
         var invByCustomer = invoices.GroupBy(i => i.CustomerId).ToDictionary(g => g.Key, g => g.ToList());
-        var payByCustomer = payments.GroupBy(p => p.CustomerId).ToDictionary(g => g.Key, g => g.ToList());
+        var payByCustomer = payments.GroupBy(p => p.CustomerId!.Value).ToDictionary(g => g.Key, g => g.ToList());
         var asOf = DateTime.UtcNow;
 
         var contractByCustomer = (await _db.Contracts.AsNoTracking()
@@ -767,24 +770,25 @@ public class RouteService : IRouteService
         var stops = new List<DriverStopDto>();
         foreach (var s in route.Stops.OrderBy(s => s.SortOrder))
         {
-            customers.TryGetValue(s.CustomerId, out var c);
-            invByCustomer.TryGetValue(s.CustomerId, out var invs);
-            payByCustomer.TryGetValue(s.CustomerId, out var pays);
+            var customerId = s.CustomerId ?? Guid.Empty; // recogida: sin cliente, no encuentra nada en los diccionarios
+            customers.TryGetValue(customerId, out var c);
+            invByCustomer.TryGetValue(customerId, out var invs);
+            payByCustomer.TryGetValue(customerId, out var pays);
             var billing = BillingCalculator.Compute(
                 (invs ?? new()).Select(i => new BillingInvoice(i.Id, i.InvoiceNumber, i.Total, i.Status, i.IssueDate, i.DueDate, i.PaidDate, i.CreatedAt)),
                 (pays ?? new()).Select(p => new BillingPayment(p.Id, p.InvoiceId, p.Amount, p.PaidAt, p.Method, p.Notes)),
                 asOf);
-            contractByCustomer.TryGetValue(s.CustomerId, out var contract);
+            contractByCustomer.TryGetValue(customerId, out var contract);
 
             stops.Add(new DriverStopDto(
                 new RouteStopDto(s.Id, s.CustomerId, c?.Name ?? "—", c?.Phone, c?.Address, s.SortOrder, s.Status, s.VisitedAt, s.Notes, s.ArrivedAt, s.DepartedAt, c?.GpsLat, c?.GpsLng, s.Kind),
-                balanceByCustomer.TryGetValue(s.CustomerId, out var bal) ? bal : Array.Empty<ContainerBalanceItemDto>(),
-                anaquelesByCustomer.TryGetValue(s.CustomerId, out var an) ? an : Array.Empty<DriverAnaquelDto>(),
+                balanceByCustomer.TryGetValue(customerId, out var bal) ? bal : Array.Empty<ContainerBalanceItemDto>(),
+                anaquelesByCustomer.TryGetValue(customerId, out var an) ? an : Array.Empty<DriverAnaquelDto>(),
                 billing.Balance, billing.CreditOnAccount, billing.OpenInvoices.Any(o => o.IsOverdue), billing.OpenInvoices,
                 contract?.ContractNumber, contract?.RacksLoaned ?? 0, contract?.BottlesLoaned ?? 0,
                 contract?.CreditDays ?? c?.CreditDays,
                 MergeAgreedPrices(contract?.AgreedPrices,
-                    priceListByCustomer.TryGetValue(s.CustomerId, out var listPrices) ? listPrices : null),
+                    priceListByCustomer.TryGetValue(customerId, out var listPrices) ? listPrices : null),
                 resultByStop.TryGetValue(s.Id, out var result) ? result : null));
         }
 
@@ -890,7 +894,7 @@ public class RouteService : IRouteService
         string? invoiceNumber = null;
         if (existing.InvoiceId.HasValue)
             invoiceNumber = await _db.Invoices.AsNoTracking().Where(i => i.Id == existing.InvoiceId.Value).Select(i => i.InvoiceNumber).FirstOrDefaultAsync();
-        var balance = await _containers.GetBalanceAsync(affiliateId, existing.CustomerId);
+        var balance = await _containers.GetBalanceAsync(affiliateId, existing.CustomerId ?? Guid.Empty);
         return new RegisterDeliveryResultDto(ToDto(existing, paid, invoiceNumber), true, balance);
     }
 
@@ -958,7 +962,8 @@ public class RouteService : IRouteService
         route.Notes = string.IsNullOrWhiteSpace(r.Notes) ? null : r.Notes.Trim();
     }
 
-    /// <summary>Deja las paradas igual a la lista (y su orden): quita las que sobran, agrega las nuevas, reordena.</summary>
+    /// <summary>Deja las paradas de entrega igual a la lista (y su orden): quita las que sobran, agrega las nuevas,
+    /// reordena. No toca las recogidas, que no se identifican por cliente.</summary>
     private async Task ReplaceStopsAsync(Guid affiliateId, DeliveryRoute route, IReadOnlyList<Guid>? customerIds)
     {
         var wanted = (customerIds ?? Array.Empty<Guid>()).ToList();
@@ -970,7 +975,7 @@ public class RouteService : IRouteService
             .Where(c => c.AffiliateId == affiliateId && wanted.Contains(c.Id)).Select(c => c.Id).ToListAsync();
         if (found.Count != wanted.Count) throw new ArgumentException("Algún cliente de la lista no existe en este negocio.");
 
-        foreach (var gone in route.Stops.Where(s => !wanted.Contains(s.CustomerId)).ToList())
+        foreach (var gone in route.Stops.Where(s => s.CustomerId is Guid c && !wanted.Contains(c)).ToList())
         {
             route.Stops.Remove(gone);
             if (_db.Entry(gone).State != EntityState.Detached && _db.Entry(gone).State != EntityState.Added)
@@ -994,7 +999,7 @@ public class RouteService : IRouteService
     private async Task<RouteDto> ToFullDtoAsync(Guid affiliateId, DeliveryRoute route)
     {
         var names = await DriverNamesAsync(affiliateId, new[] { route.DriverId });
-        var ids = route.Stops.Select(s => s.CustomerId).ToList();
+        var ids = route.Stops.Where(s => s.CustomerId.HasValue).Select(s => s.CustomerId!.Value).ToList();
         var customers = await _db.Customers.AsNoTracking().Where(c => c.AffiliateId == affiliateId && ids.Contains(c.Id))
             .ToDictionaryAsync(c => c.Id);
         return ToDto(route, names, includeStops: true, customers);
@@ -1005,7 +1010,7 @@ public class RouteService : IRouteService
         var stops = includeStops
             ? r.Stops.OrderBy(s => s.SortOrder).Select(s =>
             {
-                customers!.TryGetValue(s.CustomerId, out var c);
+                customers!.TryGetValue(s.CustomerId ?? Guid.Empty, out var c);
                 return new RouteStopDto(s.Id, s.CustomerId, c?.Name ?? "—", c?.Phone, c?.Address, s.SortOrder, s.Status, s.VisitedAt, s.Notes, s.ArrivedAt, s.DepartedAt, c?.GpsLat, c?.GpsLng, s.Kind);
             }).ToList()
             : new List<RouteStopDto>();

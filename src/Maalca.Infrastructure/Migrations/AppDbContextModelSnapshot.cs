@@ -1247,6 +1247,69 @@ namespace Maalca.Infrastructure.Migrations
                     b.ToTable("Canales");
                 });
 
+            modelBuilder.Entity("Maalca.Domain.Entities.CargoRate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AffiliateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DestinationZoneId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("NameEn")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("PromoNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("PromoNoteEn")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<decimal?>("RegisteredPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DestinationZoneId");
+
+                    b.HasIndex("AffiliateId", "SortOrder");
+
+                    b.ToTable("CargoRates");
+                });
+
             modelBuilder.Entity("Maalca.Domain.Entities.CarrierAccount", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2232,7 +2295,7 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid>("CustomerId")
+                    b.Property<Guid?>("CustomerId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("DeliveredAt")
@@ -2250,6 +2313,10 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.Property<Guid?>("PaymentId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("PaymentMethod")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<string>("ReceivedBy")
                         .HasMaxLength(100)
@@ -2286,6 +2353,9 @@ namespace Maalca.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("CargoRateId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -2298,6 +2368,9 @@ namespace Maalca.Infrastructure.Migrations
                         .HasColumnType("character varying(200)");
 
                     b.Property<Guid?>("ItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PickupRequestLineId")
                         .HasColumnType("uuid");
 
                     b.Property<decimal>("Quantity")
@@ -2313,7 +2386,11 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CargoRateId");
+
                     b.HasIndex("DeliveryId");
+
+                    b.HasIndex("PickupRequestLineId");
 
                     b.ToTable("DeliveryItems");
                 });
@@ -2323,6 +2400,11 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<bool>("AcceptsPublicRequests")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<Guid>("AffiliateId")
                         .HasColumnType("uuid");
@@ -2353,6 +2435,13 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<string>("Notes")
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("PickupZoneId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PublicCode")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
                     b.Property<DateOnly>("RouteDate")
                         .HasColumnType("date");
 
@@ -2373,9 +2462,21 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<Guid?>("VehicleId")
                         .HasColumnType("uuid");
 
+                    b.Property<TimeOnly?>("WindowEnd")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<TimeOnly?>("WindowStart")
+                        .HasColumnType("time without time zone");
+
                     b.HasKey("Id");
 
+                    b.HasIndex("PickupZoneId");
+
                     b.HasIndex("VehicleId");
+
+                    b.HasIndex("AffiliateId", "PublicCode")
+                        .IsUnique()
+                        .HasFilter("\"PublicCode\" IS NOT NULL");
 
                     b.HasIndex("AffiliateId", "RouteDate");
 
@@ -4013,6 +4114,109 @@ namespace Maalca.Infrastructure.Migrations
                     b.ToTable("ModulePricings");
                 });
 
+            modelBuilder.Entity("Maalca.Domain.Entities.NotificationDelivery", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("EventKind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid?>("RouteStopId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("SentAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SubscriptionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RouteStopId");
+
+                    b.HasIndex("SubscriptionId", "EventKind", "RouteStopId")
+                        .IsUnique();
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("SubscriptionId", "EventKind", "RouteStopId"), false);
+
+                    b.ToTable("NotificationDeliveries");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.NotificationSubscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Auth")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Endpoint")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("Lang")
+                        .IsRequired()
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)");
+
+                    b.Property<string>("P256dh")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TrackingLinkId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TrackingLinkId", "Email")
+                        .IsUnique()
+                        .HasFilter("\"Email\" IS NOT NULL");
+
+                    b.HasIndex("TrackingLinkId", "Endpoint")
+                        .IsUnique()
+                        .HasFilter("\"Endpoint\" IS NOT NULL");
+
+                    b.ToTable("NotificationSubscriptions");
+                });
+
             modelBuilder.Entity("Maalca.Domain.Entities.Order", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4334,7 +4538,7 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid>("CustomerId")
+                    b.Property<Guid?>("CustomerId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("IdempotencyKey")
@@ -4374,6 +4578,180 @@ namespace Maalca.Infrastructure.Migrations
                         .HasFilter("\"IdempotencyKey\" IS NOT NULL");
 
                     b.ToTable("Payments");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.PickupRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AffiliateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Channel")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("ClaimTokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("ClaimedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Code")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedByMapId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("DeliveryRouteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("DestinationZoneId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("EstimatedTotal")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("PhotoPath")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("PickupZoneId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("PreferredDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("RecipientIdNumber")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("RecipientName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("RecipientPhone")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("SenderAddress")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("SenderEmail")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("SenderName")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("SenderPhone")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<TimeOnly?>("WindowEnd")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<TimeOnly?>("WindowStart")
+                        .HasColumnType("time without time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClaimTokenHash")
+                        .IsUnique()
+                        .HasFilter("\"ClaimTokenHash\" IS NOT NULL");
+
+                    b.HasIndex("CreatedByMapId");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("DeliveryRouteId");
+
+                    b.HasIndex("DestinationZoneId");
+
+                    b.HasIndex("PickupZoneId");
+
+                    b.HasIndex("AffiliateId", "Code")
+                        .IsUnique();
+
+                    b.HasIndex("AffiliateId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
+
+                    b.HasIndex("AffiliateId", "Status", "CreatedAt");
+
+                    b.ToTable("PickupRequests");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.PickupRequestLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CargoRateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("DeclaredQty")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<decimal?>("EstimatedUnitPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("PickupRequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CargoRateId");
+
+                    b.HasIndex("PickupRequestId", "SortOrder");
+
+                    b.ToTable("PickupRequestLines");
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.PlatformAddOn", b =>
@@ -5778,7 +6156,7 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid>("CustomerId")
+                    b.Property<Guid?>("CustomerId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime?>("DepartedAt")
@@ -5793,6 +6171,9 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.Property<string>("Notes")
                         .HasColumnType("text");
+
+                    b.Property<Guid?>("PickupRequestId")
+                        .HasColumnType("uuid");
 
                     b.Property<Guid>("RouteId")
                         .HasColumnType("uuid");
@@ -5822,13 +6203,18 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.HasIndex("CustomerId");
 
+                    b.HasIndex("PickupRequestId");
+
                     b.HasIndex("AffiliateId", "CustomerId");
 
                     b.HasIndex("RouteId", "SortOrder");
 
                     b.HasIndex("AffiliateId", "SubjectType", "SubjectId");
 
-                    b.ToTable("RouteStops");
+                    b.ToTable("RouteStops", t =>
+                        {
+                            t.HasCheckConstraint("CK_RouteStop_KindSubject", "(\"Kind\" = 'delivery' AND \"CustomerId\" IS NOT NULL AND \"PickupRequestId\" IS NULL) OR (\"Kind\" = 'pickup' AND \"PickupRequestId\" IS NOT NULL AND \"CustomerId\" IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.RouteStopLine", b =>
@@ -6580,6 +6966,94 @@ namespace Maalca.Infrastructure.Migrations
                     b.ToTable("ServiceTypes");
                 });
 
+            modelBuilder.Entity("Maalca.Domain.Entities.ServiceZone", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AffiliateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("NameEn")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AffiliateId", "Purpose", "SortOrder");
+
+                    b.ToTable("ServiceZones");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.ShipmentPiece", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AffiliateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DeliveryItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PickupRequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Seq")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeliveryItemId");
+
+                    b.HasIndex("PickupRequestId");
+
+                    b.HasIndex("AffiliateId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("ShipmentPieces");
+                });
+
             modelBuilder.Entity("Maalca.Domain.Entities.ShippingMethod", b =>
                 {
                     b.Property<Guid>("Id")
@@ -7301,6 +7775,45 @@ namespace Maalca.Infrastructure.Migrations
                     b.HasIndex("TeamMemberId");
 
                     b.ToTable("TimeEntries");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.TrackingLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AffiliateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("PickupRequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AffiliateId");
+
+                    b.HasIndex("PickupRequestId")
+                        .IsUnique();
+
+                    b.HasIndex("Token")
+                        .IsUnique();
+
+                    b.ToTable("TrackingLinks", t =>
+                        {
+                            t.HasCheckConstraint("CK_TrackingLink_OneSubject", "num_nonnulls(\"PickupRequestId\") = 1");
+                        });
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.User", b =>
@@ -8818,6 +9331,24 @@ namespace Maalca.Infrastructure.Migrations
                     b.Navigation("Affiliate");
                 });
 
+            modelBuilder.Entity("Maalca.Domain.Entities.CargoRate", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", "Affiliate")
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.ServiceZone", "DestinationZone")
+                        .WithMany()
+                        .HasForeignKey("DestinationZoneId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Affiliate");
+
+                    b.Navigation("DestinationZone");
+                });
+
             modelBuilder.Entity("Maalca.Domain.Entities.CarrierAccount", b =>
                 {
                     b.HasOne("Maalca.Domain.Entities.Affiliate", null)
@@ -9024,8 +9555,7 @@ namespace Maalca.Infrastructure.Migrations
                     b.HasOne("Maalca.Domain.Entities.Customer", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Maalca.Domain.Entities.RouteStop", "RouteStop")
                         .WithMany()
@@ -9040,13 +9570,27 @@ namespace Maalca.Infrastructure.Migrations
 
             modelBuilder.Entity("Maalca.Domain.Entities.DeliveryItem", b =>
                 {
+                    b.HasOne("Maalca.Domain.Entities.CargoRate", "CargoRate")
+                        .WithMany()
+                        .HasForeignKey("CargoRateId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Maalca.Domain.Entities.Delivery", "Delivery")
                         .WithMany("Items")
                         .HasForeignKey("DeliveryId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Maalca.Domain.Entities.PickupRequestLine", "PickupRequestLine")
+                        .WithMany()
+                        .HasForeignKey("PickupRequestLineId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CargoRate");
+
                     b.Navigation("Delivery");
+
+                    b.Navigation("PickupRequestLine");
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.DeliveryRoute", b =>
@@ -9057,12 +9601,19 @@ namespace Maalca.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Maalca.Domain.Entities.ServiceZone", "PickupZone")
+                        .WithMany()
+                        .HasForeignKey("PickupZoneId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Maalca.Domain.Entities.Vehicle", "Vehicle")
                         .WithMany()
                         .HasForeignKey("VehicleId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Affiliate");
+
+                    b.Navigation("PickupZone");
 
                     b.Navigation("Vehicle");
                 });
@@ -9344,6 +9895,35 @@ namespace Maalca.Infrastructure.Migrations
                     b.Navigation("ModifierGroup");
                 });
 
+            modelBuilder.Entity("Maalca.Domain.Entities.NotificationDelivery", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.RouteStop", "RouteStop")
+                        .WithMany()
+                        .HasForeignKey("RouteStopId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Maalca.Domain.Entities.NotificationSubscription", "Subscription")
+                        .WithMany()
+                        .HasForeignKey("SubscriptionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("RouteStop");
+
+                    b.Navigation("Subscription");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.NotificationSubscription", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.TrackingLink", "TrackingLink")
+                        .WithMany()
+                        .HasForeignKey("TrackingLinkId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("TrackingLink");
+                });
+
             modelBuilder.Entity("Maalca.Domain.Entities.Order", b =>
                 {
                     b.HasOne("Maalca.Domain.Entities.Affiliate", "Affiliate")
@@ -9388,8 +9968,7 @@ namespace Maalca.Infrastructure.Migrations
                     b.HasOne("Maalca.Domain.Entities.Customer", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Maalca.Domain.Entities.Invoice", "Invoice")
                         .WithMany()
@@ -9401,6 +9980,70 @@ namespace Maalca.Infrastructure.Migrations
                     b.Navigation("Customer");
 
                     b.Navigation("Invoice");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.PickupRequest", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", "Affiliate")
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.UserAffiliateMap", "CreatedByMap")
+                        .WithMany()
+                        .HasForeignKey("CreatedByMapId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.DeliveryRoute", "DeliveryRoute")
+                        .WithMany()
+                        .HasForeignKey("DeliveryRouteId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.ServiceZone", "DestinationZone")
+                        .WithMany()
+                        .HasForeignKey("DestinationZoneId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Maalca.Domain.Entities.ServiceZone", "PickupZone")
+                        .WithMany()
+                        .HasForeignKey("PickupZoneId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Affiliate");
+
+                    b.Navigation("CreatedByMap");
+
+                    b.Navigation("Customer");
+
+                    b.Navigation("DeliveryRoute");
+
+                    b.Navigation("DestinationZone");
+
+                    b.Navigation("PickupZone");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.PickupRequestLine", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.CargoRate", "CargoRate")
+                        .WithMany()
+                        .HasForeignKey("CargoRateId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Maalca.Domain.Entities.PickupRequest", "PickupRequest")
+                        .WithMany("Lines")
+                        .HasForeignKey("PickupRequestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("CargoRate");
+
+                    b.Navigation("PickupRequest");
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.PlatformAdminPushSubscription", b =>
@@ -9718,8 +10361,12 @@ namespace Maalca.Infrastructure.Migrations
                     b.HasOne("Maalca.Domain.Entities.Customer", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Maalca.Domain.Entities.PickupRequest", "PickupRequest")
+                        .WithMany()
+                        .HasForeignKey("PickupRequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Maalca.Domain.Entities.DeliveryRoute", "Route")
                         .WithMany("Stops")
@@ -9728,6 +10375,8 @@ namespace Maalca.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Customer");
+
+                    b.Navigation("PickupRequest");
 
                     b.Navigation("Route");
                 });
@@ -9940,6 +10589,36 @@ namespace Maalca.Infrastructure.Migrations
                     b.Navigation("CommunityProgram");
                 });
 
+            modelBuilder.Entity("Maalca.Domain.Entities.ServiceZone", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", "Affiliate")
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Affiliate");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.ShipmentPiece", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.DeliveryItem", "DeliveryItem")
+                        .WithMany()
+                        .HasForeignKey("DeliveryItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.PickupRequest", "PickupRequest")
+                        .WithMany()
+                        .HasForeignKey("PickupRequestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("DeliveryItem");
+
+                    b.Navigation("PickupRequest");
+                });
+
             modelBuilder.Entity("Maalca.Domain.Entities.ShippingMethod", b =>
                 {
                     b.HasOne("Maalca.Domain.Entities.Affiliate", "Affiliate")
@@ -10095,6 +10774,24 @@ namespace Maalca.Infrastructure.Migrations
                     b.Navigation("Affiliate");
 
                     b.Navigation("TeamMember");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.TrackingLink", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", "Affiliate")
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.PickupRequest", "PickupRequest")
+                        .WithMany()
+                        .HasForeignKey("PickupRequestId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Affiliate");
+
+                    b.Navigation("PickupRequest");
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.User", b =>
@@ -10398,6 +11095,11 @@ namespace Maalca.Infrastructure.Migrations
             modelBuilder.Entity("Maalca.Domain.Entities.ModifierGroup", b =>
                 {
                     b.Navigation("Options");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.PickupRequest", b =>
+                {
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.PriceList", b =>
