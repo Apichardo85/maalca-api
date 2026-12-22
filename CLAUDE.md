@@ -22,4 +22,4 @@ El API ejecuta `db.Database.Migrate()` al arrancar: cada migración corre contra
 
 1. Compila la solución.
 2. Guardia de migraciones destructivas.
-3. Arranque en frío: levanta el API contra un Postgres 18 vacío y espera `/health`. Si una migración no aplica, el CI queda rojo.
+3. Arranque en frío: levanta el API contra un Postgres 16 vacío (la versión de producción; staging usa 18) y espera `/health`. Si una migración no aplica, el CI queda rojo.

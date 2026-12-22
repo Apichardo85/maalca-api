@@ -16,10 +16,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
-    # Postgres desechable: la misma versión mayor que usa Railway. Existe solo durante este job.
+    # Postgres desechable: la versión mayor de producción (16). Staging corre 18, así que entre los dos se cubren ambas.
+    # Si producción sube de versión, cambia también esta imagen. Existe solo durante este job.
     services:
       postgres:
-        image: postgres:18
+        image: postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci
