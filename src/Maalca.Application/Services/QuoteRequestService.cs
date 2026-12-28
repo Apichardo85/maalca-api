@@ -99,6 +99,9 @@ public class QuoteRequestService : IQuoteRequestService
         var taxId = Clip(r.TaxId, 40) ?? Clip(accountRow?.TaxId, 40);
         if (contactName is null && company is null) throw new ArgumentException("Escribe tu nombre o el de tu empresa.");
         if (email is null && phone is null) throw new ArgumentException("Déjanos un correo o un teléfono para enviarte la cotización.");
+        // Solo se valida lo que escribió en el formulario: lo que viene de la cuenta ya se validó (o es de antes de validar).
+        if (!string.IsNullOrWhiteSpace(r.Phone)) ContactValidation.Phone(r.Phone);
+        if (!string.IsNullOrWhiteSpace(r.TaxId)) ContactValidation.TaxId(r.TaxId, affiliate.Country);
 
         var since = DateTime.UtcNow.AddHours(-1);
         var recent = _db.Proposals.Where(p => p.AffiliateId == affiliate.Id && p.Source == "store_request" && p.CreatedAt >= since);

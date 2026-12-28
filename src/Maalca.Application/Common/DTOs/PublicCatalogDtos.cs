@@ -162,8 +162,11 @@ public record PlanCapabilitiesDto(
     bool SalesTaxOnShipping = true,
     // Estado donde se cobra impuesto: un envío a otro estado va sin impuesto (null = siempre).
     string? SalesTaxState = null,
-    // Negocio con reparto (módulo de rutas): el registro de cliente pide dirección, ubicación y frecuencia de entrega.
-    bool DeliveryRoutes = false
+    // Negocio con reparto (módulo de rutas). Ya no decide qué pide el registro: eso viene en StoreMeDto.SignupFields.
+    bool DeliveryRoutes = false,
+    // Qué gana hoy un miembro, según el estado real del negocio: "prices" (ve su precio de lista), "history" (guarda
+    // pedidos y cotizaciones, sin precio propio) o "none" (sin cuentas). La página elige su promesa con esto.
+    string MemberBenefit = "none"
 );
 
 public record PublicCatalogResponse(

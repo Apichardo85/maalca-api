@@ -14,12 +14,14 @@ namespace Maalca.Application.Services;
 public class InvoiceNotificationService : IInvoiceNotificationService
 {
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ITestModeHeader _testMode;
     private readonly ILogger<InvoiceNotificationService> _logger;
     private readonly IAffiliateBrandResolver _brand;
     private readonly IOwnerNotificationService _owner;
 
-    public InvoiceNotificationService(IHttpClientFactory httpClientFactory, ILogger<InvoiceNotificationService> logger, IAffiliateBrandResolver brand, IOwnerNotificationService owner)
+    public InvoiceNotificationService(IHttpClientFactory httpClientFactory, ILogger<InvoiceNotificationService> logger, IAffiliateBrandResolver brand, IOwnerNotificationService owner, ITestModeHeader testMode)
     {
+        _testMode = testMode;
         _httpClientFactory = httpClientFactory;
         _logger = logger;
         _brand = brand;
@@ -64,6 +66,8 @@ public class InvoiceNotificationService : IInvoiceNotificationService
                 Content = content,
             };
             request.Headers.Add("X-Internal-Secret", secret);
+            // Modo prueba: el correo al cliente se redirige al dueño (ver TestModeHeader).
+            await _testMode.ApplyAsync(request, invoice.AffiliateId);
 
             var response = await client.SendAsync(request);
             if (!response.IsSuccessStatusCode)
@@ -126,6 +130,8 @@ public class InvoiceNotificationService : IInvoiceNotificationService
                 Content = content,
             };
             request.Headers.Add("X-Internal-Secret", secret);
+            // Modo prueba: el correo al cliente se redirige al dueño (ver TestModeHeader).
+            await _testMode.ApplyAsync(request, invoice.AffiliateId);
 
             var response = await client.SendAsync(request);
             if (!response.IsSuccessStatusCode)

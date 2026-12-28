@@ -13,11 +13,13 @@ namespace Maalca.Application.Services;
 public class CommunitySignupNotificationService : ICommunitySignupNotificationService
 {
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ITestModeHeader _testMode;
     private readonly ILogger<CommunitySignupNotificationService> _logger;
     private readonly IOwnerNotificationService _owner;
 
-    public CommunitySignupNotificationService(IHttpClientFactory httpClientFactory, ILogger<CommunitySignupNotificationService> logger, IOwnerNotificationService owner)
+    public CommunitySignupNotificationService(IHttpClientFactory httpClientFactory, ILogger<CommunitySignupNotificationService> logger, IOwnerNotificationService owner, ITestModeHeader testMode)
     {
+        _testMode = testMode;
         _httpClientFactory = httpClientFactory;
         _logger = logger;
         _owner = owner;
@@ -48,10 +50,10 @@ public class CommunitySignupNotificationService : ICommunitySignupNotificationSe
                 "inscripciones", signup.Id);
         }
 
-        if (string.IsNullOrWhiteSpace(affiliate.ContactEmail) && string.IsNullOrWhiteSpace(signup.Email))
+        if (string.IsNullOrWhiteSpace(OwnerEmail.Resolve(affiliate)) && string.IsNullOrWhiteSpace(signup.Email))
             return;
 
-        await PostAsync("community-signup", BuildPayload(signup, affiliate, activity, null));
+        await PostAsync("community-signup", BuildPayload(signup, affiliate, activity, null), affiliate.Id);
     }
 
     public async Task NotifySignupStatusAsync(CommunitySignup signup, Affiliate affiliate, Maalca.Domain.Entities.Activity? activity, string kind)
@@ -60,7 +62,7 @@ public class CommunitySignupNotificationService : ICommunitySignupNotificationSe
         if (string.IsNullOrWhiteSpace(signup.Email))
             return;
 
-        await PostAsync("community-signup-status", BuildPayload(signup, affiliate, activity, kind));
+        await PostAsync("community-signup-status", BuildPayload(signup, affiliate, activity, kind), affiliate.Id);
     }
 
     private static object BuildPayload(CommunitySignup signup, Affiliate affiliate, Maalca.Domain.Entities.Activity? activity, string? statusKind)
@@ -73,6 +75,8 @@ public class CommunitySignupNotificationService : ICommunitySignupNotificationSe
             language = signup.Language,
             businessName = affiliate.Name,
             businessEmail = affiliate.ContactEmail,
+            // A quién va el aviso al dueño; businessEmail sigue siendo el reply-to público del correo a la persona.
+            ownerEmail = OwnerEmail.Resolve(affiliate),
             businessPhone = affiliate.WhatsApp,
             slug = affiliate.Slug,
             logoUrl = string.IsNullOrWhiteSpace(affiliate.LogoUrl) ? affiliate.Logo : affiliate.LogoUrl,
@@ -90,7 +94,7 @@ public class CommunitySignupNotificationService : ICommunitySignupNotificationSe
         };
     }
 
-    private async Task PostAsync(string route, object payload)
+    private async Task PostAsync(string route, object payload, Guid affiliateId)
     {
         var baseUrl = Environment.GetEnvironmentVariable("MAALCA_WEB_URL");
         var secret = Environment.GetEnvironmentVariable("INTERNAL_NOTIFICATIONS_SECRET");
@@ -111,6 +115,8 @@ public class CommunitySignupNotificationService : ICommunitySignupNotificationSe
                 Content = content,
             };
             request.Headers.Add("X-Internal-Secret", secret);
+            // Modo prueba: el correo al cliente se redirige al dueño (ver TestModeHeader).
+            await _testMode.ApplyAsync(request, affiliateId);
 
             var response = await client.SendAsync(request);
             if (!response.IsSuccessStatusCode)

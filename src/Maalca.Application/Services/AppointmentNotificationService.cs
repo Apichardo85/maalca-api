@@ -14,12 +14,14 @@ namespace Maalca.Application.Services;
 public class AppointmentNotificationService : IAppointmentNotificationService
 {
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ITestModeHeader _testMode;
     private readonly ILogger<AppointmentNotificationService> _logger;
     private readonly IAffiliateBrandResolver _brand;
     private readonly IOwnerNotificationService _owner;
 
-    public AppointmentNotificationService(IHttpClientFactory httpClientFactory, ILogger<AppointmentNotificationService> logger, IAffiliateBrandResolver brand, IOwnerNotificationService owner)
+    public AppointmentNotificationService(IHttpClientFactory httpClientFactory, ILogger<AppointmentNotificationService> logger, IAffiliateBrandResolver brand, IOwnerNotificationService owner, ITestModeHeader testMode)
     {
+        _testMode = testMode;
         _httpClientFactory = httpClientFactory;
         _logger = logger;
         _brand = brand;
@@ -87,6 +89,8 @@ public class AppointmentNotificationService : IAppointmentNotificationService
                 Content = content,
             };
             request.Headers.Add("X-Internal-Secret", secret);
+            // Modo prueba: el correo al cliente se redirige al dueño (ver TestModeHeader).
+            await _testMode.ApplyAsync(request, appointment.AffiliateId);
 
             var response = await client.SendAsync(request);
             if (!response.IsSuccessStatusCode)
@@ -147,6 +151,8 @@ public class AppointmentNotificationService : IAppointmentNotificationService
                 Content = content,
             };
             request.Headers.Add("X-Internal-Secret", secret);
+            // Modo prueba: el correo al cliente se redirige al dueño (ver TestModeHeader).
+            await _testMode.ApplyAsync(request, appointment.AffiliateId);
 
             var response = await client.SendAsync(request);
             if (!response.IsSuccessStatusCode)

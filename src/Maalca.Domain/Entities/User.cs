@@ -225,6 +225,17 @@ public class Affiliate : BaseEntity
     public bool StoreQuoteShowPrices { get; set; } = true;
     public Guid? StoreDefaultPriceListId { get; set; }
     public string? StoreSignupNote { get; set; }
+    // Qué pide el registro de miembro (JSON StoreSignupFieldsDto: cada campo "required" | "optional" | "off"). Null = la regla
+    // de siempre (con el módulo "routes" pide dirección y entrega; sin él, solo nombre, teléfono, negocio, RNC y mensaje).
+    // Ver StoreSignupFields.Resolve. Se edita en Listas de precio > Miembros.
+    public string? StoreSignupFields { get; set; }
+
+    // Avisos al dueño (propuesta aceptada, reservas, inscripciones). Null = ContactEmail, el correo que se publica.
+    // Ver OwnerEmail.Resolve.
+    public string? NotificationEmail { get; set; }
+    // Modo prueba: hasta esta hora (UTC), todo correo dirigido a un cliente o tercero se redirige al correo de avisos
+    // con "[Prueba]" en el asunto. Expira solo (24 h desde que se enciende). Ver TestModeHeader.
+    public DateTime? TestModeUntil { get; set; }
 
     // Impuesto de venta: tasa en PORCENTAJE (ej. 8.00 = 8%). Null = sin configurar → comportamiento de siempre
     // (el impuesto que manda la página, acotado). Con valor, el API calcula el impuesto de cada pedido online.

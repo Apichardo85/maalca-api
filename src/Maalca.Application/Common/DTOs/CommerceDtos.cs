@@ -138,7 +138,13 @@ public record StoreMeDto(
     // Datos que dio al pedir la cuenta ("Mi cuenta" los muestra y deja corregirlos).
     string? Phone = null,
     string? BusinessName = null,
-    string? TaxId = null);
+    string? TaxId = null,
+    // Qué pide el registro de esta tienda (ver StoreSignupFields). La hoja de cuenta pinta el formulario con esto.
+    StoreSignupFieldsDto? SignupFields = null,
+    // La identidad que entró es dueño o personal de este espacio: la hoja avisa que no está probando como un cliente cualquiera.
+    bool IsStaff = false,
+    // País del negocio (ISO, ej. "DO"): decide si el campo se llama RNC o Tax ID y si se valida.
+    string? Country = null);
 
 /// <summary>"Mi cuenta": el cliente corrige sus datos. Null = no se toca.</summary>
 public record UpdateMyStoreProfileRequest(string? Name, string? Phone, string? BusinessName, string? TaxId);
@@ -170,7 +176,10 @@ public record StoreCustomerDto(
 /// <summary>Dueño: aprobar/rechazar, asignar lista y notas. Null = no tocar.</summary>
 public record UpdateStoreCustomerRequest(string? Status, Guid? PriceListId, bool ClearPriceList = false, string? Notes = null);
 
-public record StoreSettingsDto(string SignupMode, Guid? DefaultPriceListId, string? SignupNote);
+/// <summary>Fields null en un PUT = no se toca lo guardado. En un GET siempre viene resuelto (lo guardado o la regla de siempre),
+/// con FieldsCustom = false si el negocio nunca lo configuró.</summary>
+public record StoreSettingsDto(string SignupMode, Guid? DefaultPriceListId, string? SignupNote,
+    StoreSignupFieldsDto? Fields = null, bool FieldsCustom = false);
 
 /// <summary>Impuesto de venta del negocio. Rate en % (null = sin configurar).</summary>
 public record TaxSettingsDto(decimal? Rate, bool TaxShipping, string? State = null);

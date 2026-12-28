@@ -271,6 +271,10 @@ namespace Maalca.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("NotificationEmail")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<int>("OperatorType")
                         .HasColumnType("integer");
 
@@ -353,6 +357,10 @@ namespace Maalca.Infrastructure.Migrations
                         .HasColumnType("character varying(10)")
                         .HasDefaultValue("buy");
 
+                    b.Property<string>("StoreSignupFields")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
                     b.Property<string>("StoreSignupMode")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -388,6 +396,9 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<string>("StripeSubscriptionId")
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
+
+                    b.Property<DateTime?>("TestModeUntil")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Timezone")
                         .HasColumnType("text");

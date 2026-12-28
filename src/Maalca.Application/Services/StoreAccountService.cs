@@ -51,28 +51,42 @@ public class StoreAccountService : IStoreAccountService
     /// <summary>Tienda publicada con el módulo de listas de precio activo; si no, no hay cuentas.</summary>
     private async Task<(Affiliate? Affiliate, bool Enabled)> StoreAsync(string slug)
     {
-        var affiliate = await _db.Affiliates.FirstOrDefaultAsync(a => a.Slug == slug && a.Published);
-        if (affiliate is null) return (null, false);
-        var modules = await ModuleAccess.GetActiveModulesAsync(_db, affiliate);
-        return (affiliate, modules.Contains(StoreAccounts.ModuleToken, StringComparer.OrdinalIgnoreCase));
+        var (affiliate, enabled, _) = await StoreWithModulesAsync(slug);
+        return (affiliate, enabled);
     }
+
+    private async Task<(Affiliate? Affiliate, bool Enabled, string[] Modules)> StoreWithModulesAsync(string slug)
+    {
+        var affiliate = await _db.Affiliates.FirstOrDefaultAsync(a => a.Slug == slug && a.Published);
+        if (affiliate is null) return (null, false, Array.Empty<string>());
+        var modules = await ModuleAccess.GetActiveModulesAsync(_db, affiliate);
+        return (affiliate, modules.Contains(StoreAccounts.ModuleToken, StringComparer.OrdinalIgnoreCase), modules);
+    }
+
+    private Task<bool> IsStaffAsync(Guid affiliateId, string supabaseUserId) =>
+        _db.UserAffiliateMaps.AsNoTracking().AnyAsync(m => m.AffiliateId == affiliateId && m.SupabaseUserId == supabaseUserId);
 
     public async Task<StoreMeDto?> GetMeAsync(string slug, string supabaseUserId)
     {
-        var (affiliate, enabled) = await StoreAsync(slug);
+        var (affiliate, enabled, modules) = await StoreWithModulesAsync(slug);
         if (affiliate is null) return null;
         var mode = NormalizeMode(affiliate.StoreSignupMode);
         if (!enabled) return new StoreMeDto("unavailable", mode, null, null, null, null, null, null);
 
+        var fields = StoreSignupFields.Resolve(affiliate, modules);
+        var isStaff = await IsStaffAsync(affiliate.Id, supabaseUserId);
         var account = await _db.StoreCustomers.AsNoTracking().Include(c => c.PriceList)
             .FirstOrDefaultAsync(c => c.AffiliateId == affiliate.Id && c.SupabaseUserId == supabaseUserId);
-        if (account is null) return new StoreMeDto("none", mode, affiliate.StoreSignupNote, null, null, null, null, null);
+        if (account is null)
+            return new StoreMeDto("none", mode, affiliate.StoreSignupNote, null, null, null, null, null,
+                SignupFields: fields, IsStaff: isStaff, Country: affiliate.Country);
 
         // La lista solo se informa si está activa: una lista pausada = precio público (igual que en el pedido).
         var list = account.Status == StoreAccounts.Approved && account.PriceList is { IsActive: true } pl ? pl : null;
         return new StoreMeDto(account.Status, mode, affiliate.StoreSignupNote, account.Name, account.Email,
             list?.Name, list?.DiscountPercent, list?.MinOrderAmount, list?.TaxExempt ?? false,
-            account.Phone, account.BusinessName, account.TaxId);
+            account.Phone, account.BusinessName, account.TaxId,
+            SignupFields: fields, IsStaff: isStaff, Country: affiliate.Country);
     }
 
     public async Task<StoreMeDto?> UpdateMyProfileAsync(string slug, string supabaseUserId, UpdateMyStoreProfileRequest r)
@@ -88,23 +102,26 @@ public class StoreAccountService : IStoreAccountService
             if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Escribe tu nombre.");
             account.Name = name;
         }
-        if (r.Phone is not null) account.Phone = Clip(r.Phone, 30);
+        if (r.Phone is not null) { ContactValidation.Phone(r.Phone); account.Phone = Clip(r.Phone, 30); }
         if (r.BusinessName is not null) account.BusinessName = Clip(r.BusinessName, 160);
-        if (r.TaxId is not null) account.TaxId = Clip(r.TaxId, 40);
+        if (r.TaxId is not null) { ContactValidation.TaxId(r.TaxId, affiliate.Country); account.TaxId = Clip(r.TaxId, 40); }
         account.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
         return await GetMeAsync(slug, supabaseUserId);
     }
 
-    public async Task<StoreMeDto?> JoinAsync(string slug, string supabaseUserId, string email, JoinStoreRequest r)
+    public async Task<StoreMeDto?> JoinAsync(string slug, string supabaseUserId, string email, JoinStoreRequest request)
     {
-        var (affiliate, enabled) = await StoreAsync(slug);
+        var (affiliate, enabled, modules) = await StoreWithModulesAsync(slug);
         if (affiliate is null) return null;
         if (!enabled) throw new ArgumentException("Esta tienda no tiene cuentas de cliente.");
 
-        var name = Clip(r.Name, 120);
+        var name = Clip(request.Name, 120);
         if (name is null || name.Length < 2) throw new ArgumentException("Escribe tu nombre.");
         if (string.IsNullOrWhiteSpace(email)) throw new ArgumentException("Tu cuenta no tiene correo.");
+        // El registro pide lo que el dueño configuró (o la regla de siempre): lo "off" se descarta aunque llegue, lo
+        // "required" se exige aquí y no solo en la página.
+        var r = ApplySignupFields(request, StoreSignupFields.Resolve(affiliate, modules), affiliate.Country);
 
         var existing = await _db.StoreCustomers
             .FirstOrDefaultAsync(c => c.AffiliateId == affiliate.Id && c.SupabaseUserId == supabaseUserId);
@@ -176,16 +193,22 @@ public class StoreAccountService : IStoreAccountService
         var approvedWithoutList = quoteOnly && resolved is { Status: StoreAccounts.Approved } && list is null;
         if (list is null && !approvedWithoutList) return Array.Empty<MemberPriceDto>();
 
-        // Mismo universo que el catálogo público: productos publicados y activos. "Precio bajo consulta" nunca sale.
+        // Mismo universo que el catálogo público: productos publicados y activos.
         var inventory = await _db.InventoryItems.AsNoTracking()
-            .Where(i => i.AffiliateId == affiliate.Id && i.IsPubliclyVisible && i.Status == "Active" && !i.PriceOnRequest)
-            .Select(i => new { i.Id, Price = i.UnitPrice }).ToListAsync();
+            .Where(i => i.AffiliateId == affiliate.Id && i.IsPubliclyVisible && i.Status == "Active")
+            .Select(i => new { i.Id, Price = i.UnitPrice, i.PriceOnRequest }).ToListAsync();
+        // Sin lista, el miembro ve el precio base, y un producto "precio bajo consulta" no tiene precio base que mostrar.
         if (list is null)
-            return inventory.Select(i => new MemberPriceDto(i.Id, i.Price)).ToList();
+            return inventory.Where(i => !i.PriceOnRequest).Select(i => new MemberPriceDto(i.Id, i.Price)).ToList();
         var products = await _db.Products.AsNoTracking()
             .Where(p => p.AffiliateId == affiliate.Id && p.IsPubliclyVisible && p.Status == "Active")
             .Select(p => new { p.Id, p.Price }).ToListAsync();
-        return inventory.Select(i => new MemberPriceDto(i.Id, PriceListPricing.Resolve(i.Id, i.Price, list)))
+        // Con lista, "precio bajo consulta" es para el público: si la lista le da al miembro un precio (fijo, o un
+        // descuento sobre un precio base que exista), lo ve. Un precio de 0 no es un precio y no se publica.
+        return inventory
+            .Select(i => (i.PriceOnRequest, Dto: new MemberPriceDto(i.Id, PriceListPricing.Resolve(i.Id, i.Price, list))))
+            .Where(x => !x.PriceOnRequest || x.Dto.Price > 0)
+            .Select(x => x.Dto)
             .Concat(products.Select(p => new MemberPriceDto(p.Id, PriceListPricing.Resolve(p.Id, p.Price, list))))
             .ToList();
     }
@@ -380,7 +403,10 @@ public class StoreAccountService : IStoreAccountService
     public async Task<StoreSettingsDto?> GetSettingsAsync(Guid affiliateId)
     {
         var a = await _db.Affiliates.AsNoTracking().FirstOrDefaultAsync(x => x.Id == affiliateId);
-        return a is null ? null : new StoreSettingsDto(NormalizeMode(a.StoreSignupMode), a.StoreDefaultPriceListId, a.StoreSignupNote);
+        if (a is null) return null;
+        var modules = await ModuleAccess.GetActiveModulesAsync(_db, a);
+        return new StoreSettingsDto(NormalizeMode(a.StoreSignupMode), a.StoreDefaultPriceListId, a.StoreSignupNote,
+            StoreSignupFields.Resolve(a, modules), StoreSignupFields.Parse(a.StoreSignupFields) is not null);
     }
 
     public async Task<StoreSettingsDto?> UpdateSettingsAsync(Guid affiliateId, StoreSettingsDto r)
@@ -394,9 +420,11 @@ public class StoreAccountService : IStoreAccountService
         a.StoreSignupMode = mode;
         a.StoreDefaultPriceListId = r.DefaultPriceListId;
         a.StoreSignupNote = Clip(r.SignupNote, 500);
+        // Fields null = no se toca lo guardado (un panel viejo que no lo manda no borra la configuración).
+        if (r.Fields is not null) a.StoreSignupFields = StoreSignupFields.Serialize(StoreSignupFields.Validate(r.Fields));
         a.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
-        return new StoreSettingsDto(mode, a.StoreDefaultPriceListId, a.StoreSignupNote);
+        return await GetSettingsAsync(affiliateId);
     }
 
     private async Task NotifyOwnerAsync(Affiliate affiliate, StoreCustomer c)
@@ -409,6 +437,41 @@ public class StoreAccountService : IStoreAccountService
     }
 
     private static readonly string[] DeliveryFrequencies = { "daily", "weekly", "on_demand" };
+
+    /// <summary>Aplica la configuración del registro a lo que mandó el cliente: descarta lo "off", exige lo "required" y
+    /// valida teléfono y RNC. Devuelve la solicitud que se guarda.</summary>
+    private static JoinStoreRequest ApplySignupFields(JoinStoreRequest r, StoreSignupFieldsDto f, string? country)
+    {
+        static string? Keep(string state, string? v) => state == StoreSignupFields.Off ? null : v;
+        var clean = r with
+        {
+            Phone = Keep(f.Phone, r.Phone),
+            BusinessName = Keep(f.BusinessName, r.BusinessName),
+            TaxId = Keep(f.TaxId, r.TaxId),
+            Message = Keep(f.Message, r.Message),
+            Address = Keep(f.Address, r.Address),
+            GpsLat = f.Address == StoreSignupFields.Off ? null : r.GpsLat,
+            GpsLng = f.Address == StoreSignupFields.Off ? null : r.GpsLng,
+            DeliveryFrequency = Keep(f.DeliveryFrequency, r.DeliveryFrequency),
+            WantsCredit = f.Credit != StoreSignupFields.Off && r.WantsCredit,
+        };
+        static bool Missing(string? v) => string.IsNullOrWhiteSpace(v);
+        if (f.BusinessName == StoreSignupFields.Required && Missing(clean.BusinessName))
+            throw new ArgumentException("Escribe el nombre de tu negocio. / Enter your business name.");
+        if (f.Phone == StoreSignupFields.Required && Missing(clean.Phone))
+            throw new ArgumentException("Escribe tu teléfono. / Enter your phone.");
+        if (f.TaxId == StoreSignupFields.Required && Missing(clean.TaxId))
+            throw new ArgumentException("Escribe tu RNC o Tax ID. / Enter your tax ID.");
+        if (f.Address == StoreSignupFields.Required && Missing(clean.Address) && (clean.GpsLat is null || clean.GpsLng is null))
+            throw new ArgumentException("Escribe tu dirección de entrega o comparte tu ubicación. / Enter a delivery address or share your location.");
+        if (f.DeliveryFrequency == StoreSignupFields.Required && Missing(clean.DeliveryFrequency))
+            throw new ArgumentException("Elige cada cuánto necesitas entrega. / Choose a delivery frequency.");
+        if (f.Message == StoreSignupFields.Required && Missing(clean.Message))
+            throw new ArgumentException("Escribe un mensaje para el negocio. / Write a message to the business.");
+        ContactValidation.Phone(clean.Phone);
+        ContactValidation.TaxId(clean.TaxId, country);
+        return clean;
+    }
 
     /// <summary>Datos de entrega que pide el registro de un negocio con reparto. Todo opcional; lo inválido se descarta en vez de
     /// rechazar la solicitud (el cliente no debe quedarse sin registrarse por un GPS raro).</summary>

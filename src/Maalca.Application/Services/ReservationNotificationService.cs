@@ -13,11 +13,13 @@ namespace Maalca.Application.Services;
 public class ReservationNotificationService : IReservationNotificationService
 {
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ITestModeHeader _testMode;
     private readonly ILogger<ReservationNotificationService> _logger;
     private readonly IOwnerNotificationService _owner;
 
-    public ReservationNotificationService(IHttpClientFactory httpClientFactory, ILogger<ReservationNotificationService> logger, IOwnerNotificationService owner)
+    public ReservationNotificationService(IHttpClientFactory httpClientFactory, ILogger<ReservationNotificationService> logger, IOwnerNotificationService owner, ITestModeHeader testMode)
     {
+        _testMode = testMode;
         _httpClientFactory = httpClientFactory;
         _logger = logger;
         _owner = owner;
@@ -36,7 +38,7 @@ public class ReservationNotificationService : IReservationNotificationService
             "reservations", reservation.Id);
 
         // Sin ningún destinatario (ni correo del negocio ni del comensal) no hay nada que mandar.
-        if (string.IsNullOrWhiteSpace(affiliate.ContactEmail) && string.IsNullOrWhiteSpace(reservation.CustomerEmail))
+        if (string.IsNullOrWhiteSpace(OwnerEmail.Resolve(affiliate)) && string.IsNullOrWhiteSpace(reservation.CustomerEmail))
             return;
 
         var baseUrl = Environment.GetEnvironmentVariable("MAALCA_WEB_URL");
@@ -53,6 +55,8 @@ public class ReservationNotificationService : IReservationNotificationService
             {
                 businessName = affiliate.Name,
                 businessEmail = affiliate.ContactEmail,
+                // A quién va el aviso al dueño; businessEmail sigue siendo el reply-to público del correo al comensal.
+                ownerEmail = OwnerEmail.Resolve(affiliate),
                 slug = affiliate.Slug,
                 logoUrl = string.IsNullOrWhiteSpace(affiliate.LogoUrl) ? affiliate.Logo : affiliate.LogoUrl,
                 brandColor = affiliate.PrimaryColor,
@@ -75,6 +79,8 @@ public class ReservationNotificationService : IReservationNotificationService
                 Content = content,
             };
             request.Headers.Add("X-Internal-Secret", secret);
+            // Modo prueba: el correo al cliente se redirige al dueño (ver TestModeHeader).
+            await _testMode.ApplyAsync(request, affiliate.Id);
 
             var response = await client.SendAsync(request);
             if (!response.IsSuccessStatusCode)
@@ -110,6 +116,8 @@ public class ReservationNotificationService : IReservationNotificationService
                 kind,
                 businessName = affiliate.Name,
                 businessEmail = affiliate.ContactEmail,
+                // A quién va el aviso al dueño; businessEmail sigue siendo el reply-to público del correo al comensal.
+                ownerEmail = OwnerEmail.Resolve(affiliate),
                 slug = affiliate.Slug,
                 logoUrl = string.IsNullOrWhiteSpace(affiliate.LogoUrl) ? affiliate.Logo : affiliate.LogoUrl,
                 brandColor = affiliate.PrimaryColor,
@@ -132,6 +140,8 @@ public class ReservationNotificationService : IReservationNotificationService
                 Content = content,
             };
             request.Headers.Add("X-Internal-Secret", secret);
+            // Modo prueba: el correo al cliente se redirige al dueño (ver TestModeHeader).
+            await _testMode.ApplyAsync(request, affiliate.Id);
 
             var response = await client.SendAsync(request);
             if (!response.IsSuccessStatusCode)

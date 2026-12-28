@@ -233,10 +233,20 @@ public class PublicCatalogService : IPublicCatalogService
                 .ToList()
             : new List<PublicShippingMethodDto>();
 
+        var storeAccountsOn = activeModules.Contains(Maalca.Application.Common.StoreAccounts.ModuleToken, StringComparer.OrdinalIgnoreCase);
+        var memberBenefit = "none";
+        if (storeAccountsOn)
+        {
+            // En modo cotización, StoreQuoteShowPrices es lo que deja al miembro ver su precio de lista.
+            var quoteOnly = StoreSaleModes.Normalize(affiliate.StoreSaleMode) == StoreSaleModes.Quote;
+            var hasActiveList = await _db.PriceLists.AsNoTracking().AnyAsync(l => l.AffiliateId == affiliate.Id && l.IsActive);
+            memberBenefit = hasActiveList && (!quoteOnly || affiliate.StoreQuoteShowPrices) ? "prices" : "history";
+        }
+
         return new PublicCatalogResponse(
             await MapToAffiliatePublicDtoAsync(affiliate),
             items,
-            BuildCapabilities(ModuleAccess.GetEffectiveTier(affiliate), boardOn) with { StripeReady = affiliate.StripeConnectChargesEnabled && !string.IsNullOrEmpty(affiliate.StripeConnectAccountId), PickupNewCustomerLimit = affiliate.PickupNewCustomerLimit, ShippingMethods = shippingMethods, StoreAccounts = activeModules.Contains(Maalca.Application.Common.StoreAccounts.ModuleToken, StringComparer.OrdinalIgnoreCase), SalesTaxRate = affiliate.SalesTaxRate, SalesTaxOnShipping = affiliate.SalesTaxOnShipping, SalesTaxState = affiliate.SalesTaxState, DeliveryRoutes = activeModules.Contains("routes", StringComparer.OrdinalIgnoreCase) },
+            BuildCapabilities(ModuleAccess.GetEffectiveTier(affiliate), boardOn) with { StripeReady = affiliate.StripeConnectChargesEnabled && !string.IsNullOrEmpty(affiliate.StripeConnectAccountId), PickupNewCustomerLimit = affiliate.PickupNewCustomerLimit, ShippingMethods = shippingMethods, StoreAccounts = activeModules.Contains(Maalca.Application.Common.StoreAccounts.ModuleToken, StringComparer.OrdinalIgnoreCase), SalesTaxRate = affiliate.SalesTaxRate, SalesTaxOnShipping = affiliate.SalesTaxOnShipping, SalesTaxState = affiliate.SalesTaxState, DeliveryRoutes = activeModules.Contains("routes", StringComparer.OrdinalIgnoreCase), MemberBenefit = memberBenefit },
             screenAds,
             adsScreen?.AdFrequency ?? affiliate.AdFrequency,
             screen?.Language ?? affiliate.Language,

@@ -183,6 +183,8 @@ public class AppDbContext : DbContext
             entity.Property(e => e.StoreQuoteShowPrices).HasDefaultValue(true);
             entity.Property(e => e.Locations).HasDefaultValue(1);
             entity.Property(e => e.StoreSignupNote).HasMaxLength(500);
+            entity.Property(e => e.StoreSignupFields).HasMaxLength(1000);
+            entity.Property(e => e.NotificationEmail).HasMaxLength(200);
             entity.Property(e => e.SalesTaxRate).HasPrecision(6, 3);
             entity.Property(e => e.SalesTaxState).HasMaxLength(2);
             entity.HasKey(e => e.Id);

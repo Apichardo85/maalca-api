@@ -13,12 +13,14 @@ namespace Maalca.Application.Services;
 public class ProposalNotificationService : IProposalNotificationService
 {
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ITestModeHeader _testMode;
     private readonly ILogger<ProposalNotificationService> _logger;
     private readonly IAffiliateBrandResolver _brand;
     private readonly IOwnerNotificationService _owner;
 
-    public ProposalNotificationService(IHttpClientFactory httpClientFactory, ILogger<ProposalNotificationService> logger, IAffiliateBrandResolver brand, IOwnerNotificationService owner)
+    public ProposalNotificationService(IHttpClientFactory httpClientFactory, ILogger<ProposalNotificationService> logger, IAffiliateBrandResolver brand, IOwnerNotificationService owner, ITestModeHeader testMode)
     {
+        _testMode = testMode;
         _httpClientFactory = httpClientFactory;
         _logger = logger;
         _brand = brand;
@@ -65,6 +67,8 @@ public class ProposalNotificationService : IProposalNotificationService
                 Content = content,
             };
             request.Headers.Add("X-Internal-Secret", secret);
+            // Modo prueba: el correo al cliente se redirige al dueño (ver TestModeHeader).
+            await _testMode.ApplyAsync(request, proposal.AffiliateId);
 
             var response = await client.SendAsync(request);
             if (!response.IsSuccessStatusCode)
@@ -91,8 +95,10 @@ public class ProposalNotificationService : IProposalNotificationService
             $"{proposal.Title} · {accepter}",
             "proposals", proposal.Id);
 
-        if (string.IsNullOrWhiteSpace(affiliate.ContactEmail))
-            return; // sin correo de contacto del negocio no hay a quien avisar
+        // Al correo de avisos del dueño, no al que se publica (antes iba a ContactEmail y una prueba le llegaba al cliente real).
+        var ownerEmail = OwnerEmail.Resolve(affiliate);
+        if (string.IsNullOrWhiteSpace(ownerEmail))
+            return; // sin correo de avisos ni de contacto no hay a quien avisar
 
         var baseUrl = Environment.GetEnvironmentVariable("MAALCA_WEB_URL");
         var secret = Environment.GetEnvironmentVariable("INTERNAL_NOTIFICATIONS_SECRET");
@@ -106,7 +112,7 @@ public class ProposalNotificationService : IProposalNotificationService
         {
             var payload = new
             {
-                businessEmail = affiliate.ContactEmail,
+                businessEmail = ownerEmail,
                 businessName = affiliate.Name,
                 title = proposal.Title,
                 amount = proposal.Amount,

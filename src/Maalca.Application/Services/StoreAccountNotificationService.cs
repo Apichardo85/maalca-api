@@ -10,10 +10,12 @@ namespace Maalca.Application.Services;
 public class StoreAccountNotificationService : IStoreAccountNotificationService
 {
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ITestModeHeader _testMode;
     private readonly ILogger<StoreAccountNotificationService> _logger;
 
-    public StoreAccountNotificationService(IHttpClientFactory httpClientFactory, ILogger<StoreAccountNotificationService> logger)
+    public StoreAccountNotificationService(IHttpClientFactory httpClientFactory, ILogger<StoreAccountNotificationService> logger, ITestModeHeader testMode)
     {
+        _testMode = testMode;
         _httpClientFactory = httpClientFactory;
         _logger = logger;
     }
@@ -53,6 +55,8 @@ public class StoreAccountNotificationService : IStoreAccountNotificationService
                 Content = content,
             };
             request.Headers.Add("X-Internal-Secret", secret);
+            // Modo prueba: el correo al cliente se redirige al dueño (ver TestModeHeader).
+            await _testMode.ApplyAsync(request, affiliate.Id);
 
             var response = await client.SendAsync(request);
             if (!response.IsSuccessStatusCode)

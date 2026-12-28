@@ -18,12 +18,14 @@ namespace Maalca.Application.Services;
 public class OrderNotificationService : IOrderNotificationService
 {
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ITestModeHeader _testMode;
     private readonly ILogger<OrderNotificationService> _logger;
     private readonly IOwnerNotificationService _owner;
     private readonly AppDbContext _db;
 
-    public OrderNotificationService(IHttpClientFactory httpClientFactory, ILogger<OrderNotificationService> logger, IOwnerNotificationService owner, AppDbContext db)
+    public OrderNotificationService(IHttpClientFactory httpClientFactory, ILogger<OrderNotificationService> logger, IOwnerNotificationService owner, AppDbContext db, ITestModeHeader testMode)
     {
+        _testMode = testMode;
         _httpClientFactory = httpClientFactory;
         _logger = logger;
         _owner = owner;
@@ -222,6 +224,8 @@ public class OrderNotificationService : IOrderNotificationService
                 Content = content,
             };
             request.Headers.Add("X-Internal-Secret", secret);
+            // Modo prueba: el correo al cliente se redirige al dueño (ver TestModeHeader).
+            await _testMode.ApplyAsync(request, order.AffiliateId);
 
             var response = await client.SendAsync(request);
             if (!response.IsSuccessStatusCode)

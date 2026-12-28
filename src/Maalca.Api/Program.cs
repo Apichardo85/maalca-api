@@ -99,6 +99,8 @@ builder.Services.AddScoped<IStripeBillingService, StripeBillingService>();
 builder.Services.AddScoped<IStripeConnectService, StripeConnectService>();
 builder.Services.AddScoped<IOrderNotificationService, OrderNotificationService>();
 builder.Services.AddScoped<IAffiliateBrandResolver, AffiliateBrandResolver>();
+builder.Services.AddScoped<ITestModeHeader, TestModeHeader>();
+builder.Services.AddScoped<INotificationSettingsService, NotificationSettingsService>();
 builder.Services.AddScoped<IAppointmentNotificationService, AppointmentNotificationService>();
 builder.Services.AddScoped<IInvoiceNotificationService, InvoiceNotificationService>();
 builder.Services.AddScoped<IReservationNotificationService, ReservationNotificationService>();
@@ -4309,6 +4311,25 @@ app.MapPost("/api/affiliates/{id:guid}/orders/{orderId:guid}/label", async (Http
     }
     catch (ArgumentException ex) { return InvalidInput(ex); }
 });
+
+// Avisos del negocio (dashboard → Ajustes → Avisos): correo de avisos del dueño y modo prueba de 24 h.
+app.MapGet("/api/affiliates/{id:guid}/notification-settings", async (HttpContext ctx, INotificationSettingsService svc, Guid id) =>
+{
+    if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+    var result = await svc.GetAsync(id);
+    return result is null ? Results.NotFound() : Results.Ok(result);
+}).RequireAuthorization();
+
+app.MapPut("/api/affiliates/{id:guid}/notification-settings", async (HttpContext ctx, INotificationSettingsService svc, Guid id, UpdateNotificationSettingsDto request) =>
+{
+    if (!IsActiveAffiliate(ctx, id) || IsStaff(ctx)) return Results.Forbid();
+    try
+    {
+        var result = await svc.UpdateAsync(id, request);
+        return result is null ? Results.NotFound() : Results.Ok(result);
+    }
+    catch (ArgumentException ex) { return InvalidInput(ex); }
+}).RequireAuthorization();
 
 // Impuesto de venta (dashboard → Pedidos → Impuesto).
 app.MapGet("/api/affiliates/{id:guid}/tax-settings", async (HttpContext ctx, IOrderService orderService, Guid id) =>
