@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Maalca.Application.Common;
 using Maalca.Application.Common.DTOs;
@@ -27,7 +28,8 @@ public class OnboardingService : IOnboardingService
     /// <summary>
     /// Tipos que cualquiera puede elegir al registrarse. Publisher (sello editorial) no está a propósito:
     /// el único sello es Duende Ediciones, de MaalCa, y no se vende; solo se crea desde /ops (CreateTrialAsync).
-    /// Professional todavía no tiene plantilla.
+    /// Professional todavía no tiene plantilla. Embarque tampoco: hasta que esté su página y el precio de su
+    /// complemento, solo se crea desde /ops, con cortesía.
     /// </summary>
     private static readonly HashSet<BusinessType> SelfServeTypes = new()
     {
@@ -136,7 +138,7 @@ public class OnboardingService : IOnboardingService
 
         if (!affiliate.ScreensOnly)
         {
-            SeedDemoCatalog(affiliate.Id, businessType, affiliate.Currency);
+            SeedDemoCatalog(affiliate.Id, businessType, affiliate.Currency, affiliate.Timezone);
             // Community nace con el registro de servicios armado y una semana de conteos demo (no salen en la página).
             if (businessType == BusinessType.Community) _serviceLog.SeedDemo(affiliate.Id, affiliate.Timezone);
             await _db.SaveChangesAsync();
@@ -155,7 +157,7 @@ public class OnboardingService : IOnboardingService
         return (affiliate, response);
     }
 
-    private void SeedDemoCatalog(Guid affiliateId, BusinessType businessType, string? currency = null)
+    private void SeedDemoCatalog(Guid affiliateId, BusinessType businessType, string? currency = null, string? timezone = null)
     {
         switch (businessType)
         {
@@ -214,7 +216,97 @@ public class OnboardingService : IOnboardingService
             case BusinessType.Dealer:
                 AddDemoVehicles(affiliateId, currency);
                 break;
+
+            case BusinessType.Embarque:
+                AddDemoEmbarques(affiliateId, currency, timezone);
+                break;
         }
+    }
+
+    // Embarques: zonas, tarifario, una ruta abierta y cuatro solicitudes sin asignar (enlace, llamada y mostrador).
+    // Precios pensados en USD, con la misma tasa de referencia que los vehículos si el negocio es DOP. Los teléfonos
+    // son 555 (no existen) y no se crea ningún Customer: una solicitud nunca lo hace.
+    private void AddDemoEmbarques(Guid affiliateId, string? currency, string? timezone)
+    {
+        var fx = string.Equals(currency, "DOP", StringComparison.OrdinalIgnoreCase) ? 60m : 1m;
+
+        ServiceZone Zone(string name, string? nameEn, string purpose, int order)
+        {
+            var zone = new ServiceZone { AffiliateId = affiliateId, Name = name, NameEn = nameEn, Purpose = purpose, SortOrder = order };
+            _db.ServiceZones.Add(zone);
+            return zone;
+        }
+        var elmira = Zone("Elmira", "Elmira", ServiceZonePurposes.Pickup, 0);
+        Zone("Binghamton", "Binghamton", ServiceZonePurposes.Pickup, 1);
+        var santoDomingo = Zone("Santo Domingo", "Santo Domingo", ServiceZonePurposes.Destination, 0);
+        var santiago = Zone("Santiago", "Santiago", ServiceZonePurposes.Destination, 1);
+        var south = Zone("Sur", "South", ServiceZonePurposes.Destination, 2);
+
+        CargoRate Rate(string name, string nameEn, string unit, decimal price, int order)
+        {
+            var rate = new CargoRate { AffiliateId = affiliateId, Name = name, NameEn = nameEn, Unit = unit, Price = price * fx, SortOrder = order };
+            _db.CargoRates.Add(rate);
+            return rate;
+        }
+        var box = Rate("Caja 18x18x28", "Box 18x18x28", CargoRateUnits.Piece, 75m, 0);
+        var barrel = Rate("Tanque 55 galones", "55-gallon barrel", CargoRateUnits.Piece, 110m, 1);
+        var cubicFoot = Rate("Pie cúbico", "Cubic foot", CargoRateUnits.CubicFoot, 13m, 2);
+        CargoRate[] rates = [box, barrel, cubicFoot];
+
+        var today = LocalToday(timezone);
+        var daysToSaturday = ((int)DayOfWeek.Saturday - (int)today.DayOfWeek + 7) % 7;
+        // Si hoy ya es sábado, el próximo: una ruta "de hoy" abierta a solicitudes nacería vencida.
+        var saturday = today.AddDays(daysToSaturday == 0 ? 7 : daysToSaturday);
+        var opens = new TimeOnly(9, 0);
+        var closes = new TimeOnly(14, 0);
+        _db.DeliveryRoutes.Add(new DeliveryRoute
+        {
+            AffiliateId = affiliateId, Name = "Elmira", RouteDate = saturday, Status = "planned",
+            PublicCode = "elm19", AcceptsPublicRequests = true,
+            PickupZoneId = elmira.Id, WindowStart = opens, WindowEnd = closes,
+        });
+
+        (string Channel, string Sender, string Phone, string Address, string Recipient, ServiceZone Destination, (CargoRate Rate, decimal Qty)[] Lines)[] requests =
+        [
+            (PickupRequestChannels.Link, "Ana Rodríguez", "+1 607-555-0142", "412 W Water St, Elmira, NY", "Rosa Rodríguez", santiago, [(box, 3)]),
+            (PickupRequestChannels.Link, "José Martínez", "+1 607-555-0199", "88 Lake St, Elmira, NY", "Luis Martínez", santoDomingo, [(barrel, 1), (box, 2)]),
+            (PickupRequestChannels.Phone, "Iglesia Betania", "+1 607-555-0117", "230 Church St, Elmira, NY", "Iglesia Betania Baní", south, [(box, 6)]),
+            (PickupRequestChannels.Counter, "Carmen Peña", "+1 607-555-0163", "15 Maple Ave, Elmira, NY", "Miguel Peña", santiago, [(box, 1), (cubicFoot, 4)]),
+        ];
+        const int firstCode = 4821;
+        for (var i = 0; i < requests.Length; i++)
+        {
+            var it = requests[i];
+            var quote = CargoQuoteCalculator.Calculate(
+                it.Lines.Select(l => new CargoQuoteItem(l.Rate.Id, l.Qty)), rates, it.Destination.Id);
+            var request = new PickupRequest
+            {
+                AffiliateId = affiliateId, Code = firstCode + i, Channel = it.Channel,
+                PickupZoneId = elmira.Id, PreferredDate = saturday, WindowStart = opens, WindowEnd = closes,
+                SenderName = it.Sender, SenderPhone = it.Phone, SenderAddress = it.Address,
+                RecipientName = it.Recipient, DestinationZoneId = it.Destination.Id,
+                EstimatedTotal = quote.Total,
+                Lines = it.Lines.Select((l, n) => new PickupRequestLine
+                {
+                    CargoRateId = l.Rate.Id, Description = l.Rate.Name, DeclaredQty = l.Qty,
+                    EstimatedUnitPrice = quote.Lines[n].UnitPrice, SortOrder = n,
+                }).ToList(),
+            };
+            _db.PickupRequests.Add(request);
+            _db.TrackingLinks.Add(new TrackingLink
+            {
+                AffiliateId = affiliateId, PickupRequestId = request.Id,
+                Token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)),
+            });
+        }
+    }
+
+    private static DateOnly LocalToday(string? timezone)
+    {
+        TimeZoneInfo tz;
+        try { tz = TimeZoneInfo.FindSystemTimeZoneById(string.IsNullOrWhiteSpace(timezone) ? "America/New_York" : timezone); }
+        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException) { tz = TimeZoneInfo.Utc; }
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz));
     }
 
     // Dealer: 4 vehículos de ejemplo (IsDemo) para que la vitrina no nazca vacía. Precios pensados en USD;

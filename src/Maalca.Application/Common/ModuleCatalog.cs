@@ -15,7 +15,10 @@ public record ModuleDefinition(
     // Tipos donde nace prendido para un negocio nunca configurado. Null = todos los relevantes (el
     // comportamiento de siempre). Sirve para un módulo útil a todos pero que no debe aparecer de golpe
     // en negocios existentes de otros tipos: se sigue pudiendo prender desde /ops en cualquiera.
-    string[]? DefaultOnBusinessTypes = null);
+    string[]? DefaultOnBusinessTypes = null,
+    // Key del PlatformAddOn que lo abre. Con valor, el módulo NO depende del plan: se activa con el complemento
+    // contratado (AffiliateAddOn sin EndedAt) o con cortesía de ops. DefaultMinTier queda sin efecto. Ver ModuleAccess.
+    string? RequiredAddOnKey = null);
 
 /// <summary>
 /// Catálogo único de módulos — fuente de verdad. La web lo lee de GET /api/modules/catalog (con
@@ -34,7 +37,7 @@ public static class ModuleCatalog
     {
         new ModuleDefinition("catalog", "Catálogo", "Catalog",
             "Tus items y precios, siempre al día.", "Your items and prices, always up to date.",
-            null, new[] { "dealer" }, PlanTier.Starter),
+            null, new[] { "dealer", "embarque" }, PlanTier.Starter),
         // Dealer: el inventario de vehículos reemplaza al catálogo (VehicleListing, ver plans/spec-espacio-dealer.md).
         new ModuleDefinition("vehicles", "Vehículos", "Vehicles",
             "Tu inventario de vehículos y los interesados en cada uno.", "Your vehicle inventory and the leads on each one.",
@@ -55,10 +58,10 @@ public static class ModuleCatalog
             null, null, PlanTier.Starter),
         new ModuleDefinition("board", "Pantalla", "Screen",
             "Menú, anuncios o contenido en las TVs de tu local.", "Menu, ads or content on the TVs in your place.",
-            null, new[] { "dealer" }, PlanTier.Growth),
+            null, new[] { "dealer", "embarque" }, PlanTier.Growth),
         new ModuleDefinition("orders", "Pedidos", "Orders",
             "Pedidos online: para recoger, en mesa o con tarjeta.", "Online orders: pickup, at the table or by card.",
-            null, new[] { "dealer" }, PlanTier.Growth),
+            null, new[] { "dealer", "embarque" }, PlanTier.Growth),
         new ModuleDefinition("kitchen", "Cocina", "Kitchen",
             "Kanban en tiempo real para preparar pedidos.", "Real-time kanban to prepare orders.",
             new[] { "restaurant" }, null, PlanTier.Growth),
@@ -85,7 +88,7 @@ public static class ModuleCatalog
             new[] { "restaurant" }, null, PlanTier.Growth),
         new ModuleDefinition("appointments", "Agenda", "Agenda",
             "Citas agendadas, asignadas a tu personal.", "Booked appointments, assigned to your staff.",
-            null, new[] { "retail", "creator", "publisher", "restaurant", "community", "dealer" }, PlanTier.Growth),
+            null, new[] { "retail", "creator", "publisher", "restaurant", "community", "dealer", "embarque" }, PlanTier.Growth),
         new ModuleDefinition("queue", "Fila de espera", "Waiting queue",
             "Walk-ins que esperan turno sin cita previa.", "Walk-ins waiting their turn without an appointment.",
             new[] { "barber" }, null, PlanTier.Growth),
@@ -130,12 +133,13 @@ public static class ModuleCatalog
         new ModuleDefinition("servicelog", "Registro de servicios", "Service log",
             "Cuenta lo que sirves (comidas, visitas, asistencia) con un toque en la tablet, sin datos personales.", "Count what you serve (meals, visits, attendance) with one tap on a tablet, no personal data.",
             null, null, PlanTier.Growth, new[] { "community" }),
-        // Embarques: compañías de envíos (ver Embarques.cs). Solo para su propio tipo de negocio, que llega en la fase 2:
-        // hasta entonces ningún negocio lo ve. En Starter como vehicles y works, los otros módulos propios de un tipo;
-        // en un nivel pagado entraría al reparto de QuoteService y bajaría el precio público de los demás módulos.
+        // Embarques: compañías de envíos (ver Embarques.cs). Complemento aparte (decidido 2026-12-28): funciona sobre
+        // cualquier plan y nace apagado hasta que el negocio lo contrata o recibe cortesía. El precio vive en el
+        // PlatformAddOn "embarques", que se crea en /ops cuando se fije; mientras no exista, solo se abre por cortesía.
+        // Starter para que no entre al reparto de precios de QuoteService.
         new ModuleDefinition("embarques", "Embarques", "Cargo pickups",
             "Solicitudes de recogida, rutas, tarifario y seguimiento de cada envío.", "Pickup requests, routes, rates and tracking for every shipment.",
-            new[] { "embarque" }, null, PlanTier.Starter),
+            new[] { "embarque" }, null, PlanTier.Starter, RequiredAddOnKey: "embarques"),
     };
 
     private static readonly Dictionary<string, ModuleDefinition> ByToken =

@@ -88,7 +88,8 @@ public class QuoteService : IQuoteService
         foreach (var token in tokens.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var def = ModuleCatalog.Get(token);
-            if (def is null) continue;
+            // Un módulo de complemento no se cotiza como parte del plan: su precio es el del complemento.
+            if (def is null || def.RequiredAddOnKey is not null) continue;
             var tier = ctx.Rules.GetValueOrDefault(def.Token, def.DefaultMinTier);
             result.Add(new PricingModuleInput(
                 def.Token, def.Es, tier,

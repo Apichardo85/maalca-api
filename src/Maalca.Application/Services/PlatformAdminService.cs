@@ -129,6 +129,7 @@ public class PlatformAdminService : IPlatformAdminService
             .OrderByDescending(a => a.CreatedAt)
             .ToListAsync();
         var rules = await ModuleAccess.GetRulesAsync(_context);
+        var addOnKeys = await ModuleAccess.GetAddOnKeysByAffiliateAsync(_context);
 
         var orderCounts = await _context.Orders
             .Where(o => o.CreatedAt >= since30d)
@@ -177,7 +178,7 @@ public class PlatformAdminService : IPlatformAdminService
             result.Add(new PlatformAffiliateSummaryDto(
                 a.Id, a.Name, a.Slug ?? "", a.BusinessType.ToString(), a.Plan.ToString(), a.PlanStatus.ToString(),
                 a.Published, a.IsActive, a.CreatedAt, orders30d, a.StripeConnectChargesEnabled, alerts, a.LogoUrl,
-                ModuleAccess.ComputeActive(a, rules).ToList(), a.ScreensOnly,
+                ModuleAccess.ComputeActive(a, rules, addOnKeys[a.Id]).ToList(), a.ScreensOnly,
                 ModuleAccess.ParseCourtesy(a.ModulosCortesia).ToList(), ModuleAccess.PublicTierName(ModuleAccess.GetEffectiveTier(a)),
             ModuleCatalog.FilterActive(a.ModulosActivos, a.BusinessType.ToString()).ToList(), a.IsFeatured,
                 a.BillingExemptReason?.ToString(), a.BillingExemptNote, a.BillingExemptAt));
@@ -522,6 +523,9 @@ public class PlatformAdminService : IPlatformAdminService
     {
         if (ModuleCatalog.Get(token) is null)
             throw new ArgumentException($"Módulo desconocido '{token}'.");
+        // Un plan mínimo aquí no abriría nada y además metería el módulo al reparto de precios de QuoteService.
+        if (ModuleCatalog.Get(token)!.RequiredAddOnKey is not null)
+            throw new ArgumentException("Ese módulo no depende del plan: se activa con su complemento o con cortesía.");
         if (!Enum.TryParse<PlanTier>(minTier, ignoreCase: true, out var tier) || !Enum.IsDefined(tier))
             throw new ArgumentException("El plan mínimo debe ser Starter, Growth o Professional.");
 

@@ -156,6 +156,7 @@ Maalca.Api.Endpoints.ChangeHistoryEndpoints.AddChangeHistoryServices(builder.Ser
 Maalca.Api.Endpoints.AffiliateAddOnEndpoints.AddAffiliateAddOnServices(builder.Services);
 Maalca.Api.Endpoints.PlatformSettingsEndpoints.AddPlatformSettingsServices(builder.Services);
 Maalca.Api.Endpoints.PrintSaleEndpoints.AddPrintSaleServices(builder.Services);
+Maalca.Api.Endpoints.EmbarquesEndpoints.AddEmbarquesServices(builder.Services);
 
 builder.Services.AddHttpClient();
 builder.Services.AddMemoryCache();
@@ -560,6 +561,8 @@ app.MapGet("/api/modules/catalog", async (AppDbContext db) =>
         businessTypes = m.BusinessTypes,
         excludeBusinessTypes = m.ExcludeBusinessTypes,
         minTier = rules.GetValueOrDefault(m.Token, m.DefaultMinTier).ToString(),
+        // Con valor: se abre con ese complemento (o cortesía), no con el plan; minTier no aplica.
+        requiredAddOn = m.RequiredAddOnKey,
     }));
 })
 .AllowAnonymous();
@@ -6407,6 +6410,7 @@ Maalca.Api.Endpoints.ChangeHistoryEndpoints.MapChangeHistoryEndpoints(app);
 Maalca.Api.Endpoints.AffiliateAddOnEndpoints.MapAffiliateAddOnEndpoints(app);
 Maalca.Api.Endpoints.PlatformSettingsEndpoints.MapPlatformSettingsEndpoints(app);
 Maalca.Api.Endpoints.PrintSaleEndpoints.MapPrintSaleEndpoints(app);
+Maalca.Api.Endpoints.EmbarquesEndpoints.MapEmbarquesEndpoints(app);
 
 app.MapGet("/health", () =>
 {
