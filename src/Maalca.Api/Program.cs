@@ -5748,7 +5748,8 @@ app.MapGet("/api/space/{slug}", async (
             PublicCatalogService.ParseCoverDisplay(affiliate.Settings),
             StoreSaleModes.Normalize(affiliate.StoreSaleMode),
             affiliate.StoreQuoteShowPrices,
-            affiliate.LanguagePolicy == "business" ? "business" : "visitor"),
+            affiliate.LanguagePolicy == "business" ? "business" : "visitor",
+            string.IsNullOrWhiteSpace(affiliate.Country) ? null : affiliate.Country.Trim().ToUpperInvariant()),
         items, realCount,
         new ProgressDto(
             FirstProductAdded: completedKeys.Contains(MilestoneKeys.FirstProductAdded),

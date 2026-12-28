@@ -57,7 +57,9 @@ public record BusinessDto(
     string StoreSaleMode = "buy",
     bool StoreQuoteShowPrices = true,
     // Idioma de la página pública ("visitor" | "business") — lo lee Diseño > Configuración.
-    string LanguagePolicy = "visitor"
+    string LanguagePolicy = "visitor",
+    // País del negocio (ISO-2): el panel muestra la tarjeta de sales tax por estado solo con "US" y formatea la moneda.
+    string? Country = null
 );
 
 public record ProcessStepDto(string Title, string Description);
