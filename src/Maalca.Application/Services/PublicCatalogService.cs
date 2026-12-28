@@ -233,7 +233,7 @@ public class PublicCatalogService : IPublicCatalogService
                 .ToList()
             : new List<PublicShippingMethodDto>();
 
-        var storeAccountsOn = activeModules.Contains(Maalca.Application.Common.StoreAccounts.ModuleToken, StringComparer.OrdinalIgnoreCase);
+        var storeAccountsOn = Maalca.Application.Common.StoreAccounts.IsEnabled(activeModules);
         var memberBenefit = "none";
         if (storeAccountsOn)
         {
@@ -246,7 +246,7 @@ public class PublicCatalogService : IPublicCatalogService
         return new PublicCatalogResponse(
             await MapToAffiliatePublicDtoAsync(affiliate),
             items,
-            BuildCapabilities(ModuleAccess.GetEffectiveTier(affiliate), boardOn) with { StripeReady = affiliate.StripeConnectChargesEnabled && !string.IsNullOrEmpty(affiliate.StripeConnectAccountId), PickupNewCustomerLimit = affiliate.PickupNewCustomerLimit, ShippingMethods = shippingMethods, StoreAccounts = activeModules.Contains(Maalca.Application.Common.StoreAccounts.ModuleToken, StringComparer.OrdinalIgnoreCase), SalesTaxRate = affiliate.SalesTaxRate, SalesTaxOnShipping = affiliate.SalesTaxOnShipping, SalesTaxState = affiliate.SalesTaxState, DeliveryRoutes = activeModules.Contains("routes", StringComparer.OrdinalIgnoreCase), MemberBenefit = memberBenefit },
+            BuildCapabilities(ModuleAccess.GetEffectiveTier(affiliate), boardOn) with { StripeReady = affiliate.StripeConnectChargesEnabled && !string.IsNullOrEmpty(affiliate.StripeConnectAccountId), PickupNewCustomerLimit = affiliate.PickupNewCustomerLimit, ShippingMethods = shippingMethods, StoreAccounts = storeAccountsOn, SalesTaxRate = affiliate.SalesTaxRate, SalesTaxOnShipping = affiliate.SalesTaxOnShipping, SalesTaxState = affiliate.SalesTaxState, DeliveryRoutes = activeModules.Contains("routes", StringComparer.OrdinalIgnoreCase), MemberBenefit = memberBenefit },
             screenAds,
             adsScreen?.AdFrequency ?? affiliate.AdFrequency,
             screen?.Language ?? affiliate.Language,

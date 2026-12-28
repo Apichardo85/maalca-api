@@ -46,6 +46,13 @@ jobs:
       - run: dotnet restore Maalca.sln
       - run: dotnet build Maalca.sln -c Release --no-restore
 
+      # Unitarias y de integración. Las de integración usan su propia base en el mismo Postgres del job; sin
+      # MAALCA_TEST_DB se saltarían, así que aquí va siempre.
+      - name: Pruebas
+        env:
+          MAALCA_TEST_DB: Host=127.0.0.1;Port=5432;Database=maalca_tests;Username=postgres;Password=ci
+        run: dotnet test tests/Maalca.Tests -c Release
+
       # Producción migra sola al arrancar: una migración que borra o renombra se ejecuta contra
       # datos reales. Ver scripts/ci/check-destructive-migrations.sh.
       - name: Guardia de migraciones destructivas

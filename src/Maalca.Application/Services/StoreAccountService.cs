@@ -48,7 +48,7 @@ public class StoreAccountService : IStoreAccountService
         _notify = notify;
     }
 
-    /// <summary>Tienda publicada con el módulo de listas de precio activo; si no, no hay cuentas.</summary>
+    /// <summary>Negocio publicado con cuentas de cliente (ver StoreAccounts.IsEnabled); si no, no hay cuentas.</summary>
     private async Task<(Affiliate? Affiliate, bool Enabled)> StoreAsync(string slug)
     {
         var (affiliate, enabled, _) = await StoreWithModulesAsync(slug);
@@ -60,7 +60,7 @@ public class StoreAccountService : IStoreAccountService
         var affiliate = await _db.Affiliates.FirstOrDefaultAsync(a => a.Slug == slug && a.Published);
         if (affiliate is null) return (null, false, Array.Empty<string>());
         var modules = await ModuleAccess.GetActiveModulesAsync(_db, affiliate);
-        return (affiliate, modules.Contains(StoreAccounts.ModuleToken, StringComparer.OrdinalIgnoreCase), modules);
+        return (affiliate, StoreAccounts.IsEnabled(modules), modules);
     }
 
     private Task<bool> IsStaffAsync(Guid affiliateId, string supabaseUserId) =>

@@ -301,7 +301,7 @@ public class OnboardingService : IOnboardingService
         }
     }
 
-    private static DateOnly LocalToday(string? timezone)
+    internal static DateOnly LocalToday(string? timezone)
     {
         TimeZoneInfo tz;
         try { tz = TimeZoneInfo.FindSystemTimeZoneById(string.IsNullOrWhiteSpace(timezone) ? "America/New_York" : timezone); }

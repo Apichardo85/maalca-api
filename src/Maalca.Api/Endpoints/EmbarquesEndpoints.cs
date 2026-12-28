@@ -49,7 +49,7 @@ public static class EmbarquesEndpoints
             Execute(async () => OkOrNotFound(await svc.UpdateSettingsAsync(id, request))));
     }
 
-    private static async ValueTask<object?> RequireOwnActiveModule(EndpointFilterInvocationContext efc, EndpointFilterDelegate next)
+    internal static async ValueTask<object?> RequireOwnActiveModule(EndpointFilterInvocationContext efc, EndpointFilterDelegate next)
     {
         var ctx = efc.HttpContext;
         if (!Guid.TryParse(ctx.Request.RouteValues["id"]?.ToString(), out var id)

@@ -2322,12 +2322,30 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<string>("Notes")
                         .HasColumnType("text");
 
+                    b.Property<decimal?>("PaymentAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime?>("PaymentConfirmedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("PaymentConfirmedByMapId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("PaymentId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("PaymentMethod")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<string>("PaymentProofPath")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("PaymentReference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<string>("ReceivedBy")
                         .HasMaxLength(100)
@@ -2340,12 +2358,18 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<Guid>("RouteStopId")
                         .HasColumnType("uuid");
 
+                    b.Property<decimal?>("Surcharge")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
 
                     b.HasIndex("CustomerId");
+
+                    b.HasIndex("PaymentConfirmedByMapId");
 
                     b.HasIndex("RouteStopId");
 
@@ -4156,6 +4180,9 @@ namespace Maalca.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt")
+                        .HasFilter("\"SentAt\" IS NULL");
 
                     b.HasIndex("RouteStopId");
 
@@ -9568,6 +9595,11 @@ namespace Maalca.Infrastructure.Migrations
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Maalca.Domain.Entities.UserAffiliateMap", "PaymentConfirmedByMap")
+                        .WithMany()
+                        .HasForeignKey("PaymentConfirmedByMapId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Maalca.Domain.Entities.RouteStop", "RouteStop")
                         .WithMany()
                         .HasForeignKey("RouteStopId")
@@ -9575,6 +9607,8 @@ namespace Maalca.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Customer");
+
+                    b.Navigation("PaymentConfirmedByMap");
 
                     b.Navigation("RouteStop");
                 });

@@ -2102,6 +2102,11 @@ public class AppDbContext : DbContext
             entity.Property(e => e.RegisteredBy).HasMaxLength(100);
             entity.Property(e => e.IdempotencyKey).HasMaxLength(100);
             entity.Property(e => e.PaymentMethod).HasMaxLength(20);
+            entity.Property(e => e.PaymentAmount).HasPrecision(18, 2);
+            entity.Property(e => e.Surcharge).HasPrecision(18, 2);
+            entity.Property(e => e.PaymentReference).HasMaxLength(100);
+            entity.Property(e => e.PaymentProofPath).HasMaxLength(500);
+            entity.HasOne(e => e.PaymentConfirmedByMap).WithMany().HasForeignKey(e => e.PaymentConfirmedByMapId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne(e => e.RouteStop)
                   .WithMany()
                   .HasForeignKey(e => e.RouteStopId)
@@ -2251,6 +2256,8 @@ public class AppDbContext : DbContext
             entity.HasOne(e => e.RouteStop).WithMany().HasForeignKey(e => e.RouteStopId).OnDelete(DeleteBehavior.Cascade);
             // NULLS NOT DISTINCT: sin esto, dos avisos sin parada no chocarían y la guarda no serviría.
             entity.HasIndex(e => new { e.SubscriptionId, e.EventKind, e.RouteStopId }).IsUnique().AreNullsDistinct(false);
+            // La cola del worker: solo lo que falta por salir, así el índice se queda chico aunque el historial crezca.
+            entity.HasIndex(e => e.CreatedAt).HasFilter("\"SentAt\" IS NULL");
         });
 
         // InvoiceItem

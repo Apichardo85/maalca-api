@@ -23,6 +23,21 @@ public class Delivery : BaseEntity
     /// entró, y los tableros suman todos los Payment como cobrado. Null en las entregas de siempre.
     /// </summary>
     public string? PaymentMethod { get; set; }
+    /// <summary>
+    /// Lo que se cobró, se reportó o se acordó pagar, con el recargo incluido. Hace falta aquí porque un pago por Zelle o
+    /// Cash App sin confirmar y un "paga en RD" todavía no tienen <see cref="Payment"/>. Null en las entregas de siempre.
+    /// </summary>
+    public decimal? PaymentAmount { get; set; }
+    /// <summary>Recargo por pagar en destino, ya sumado en PaymentAmount.</summary>
+    public decimal? Surcharge { get; set; }
+    /// <summary>Número de confirmación de Zelle o Cash App.</summary>
+    public string? PaymentReference { get; set; }
+    /// <summary>Foto del comprobante: ruta en el almacenamiento PRIVADO, nunca una URL pública.</summary>
+    public string? PaymentProofPath { get; set; }
+    /// <summary>Cuándo vio el dueño el dinero en su banco o en Cash App. El Payment se crea en ese momento, no antes.</summary>
+    public DateTime? PaymentConfirmedAt { get; set; }
+    /// <summary>Quién lo confirmó. Null si fue soporte de MaalCa, que no es miembro del negocio.</summary>
+    public Guid? PaymentConfirmedByMapId { get; set; }
     /// <summary>Quién recibió en el cliente (nombre), como constancia.</summary>
     public string? ReceivedBy { get; set; }
     public string? Notes { get; set; }
@@ -32,5 +47,6 @@ public class Delivery : BaseEntity
 
     public RouteStop? RouteStop { get; set; }
     public Customer? Customer { get; set; }
+    public UserAffiliateMap? PaymentConfirmedByMap { get; set; }
     public ICollection<DeliveryItem> Items { get; set; } = new List<DeliveryItem>();
 }

@@ -99,6 +99,11 @@ public class RouteTrackingService : IRouteTrackingService
         var customerNames = await _db.Customers.AsNoTracking()
             .Where(c => c.AffiliateId == affiliateId && customerIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name);
 
+        // Una recogida no tiene cliente: se muestra quien envía.
+        var requestIds = nextStops.Values.Where(s => s?.PickupRequestId is not null).Select(s => s!.PickupRequestId!.Value).ToList();
+        var senders = requestIds.Count == 0 ? new Dictionary<Guid, string>() : await _db.PickupRequests.AsNoTracking()
+            .Where(p => p.AffiliateId == affiliateId && requestIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.SenderName);
+
         var now = DateTime.UtcNow;
         return routes.Select(r =>
         {
@@ -108,7 +113,8 @@ public class RouteTrackingService : IRouteTrackingService
                 r.Id, r.Name, r.Vehicle?.Plate,
                 r.DriverId.HasValue && driverNames.TryGetValue(r.DriverId.Value, out var dn) ? dn : null,
                 r.Stops.Count, r.Stops.Count(s => s.Status != "pending"),
-                next?.Id, next?.CustomerId is Guid nextCustomer && customerNames.TryGetValue(nextCustomer, out var cn) ? cn : null, next?.ArrivedAt,
+                next?.Id, next?.CustomerId is Guid nextCustomer && customerNames.TryGetValue(nextCustomer, out var cn) ? cn
+                    : next?.PickupRequestId is Guid nextRequest ? senders.GetValueOrDefault(nextRequest) : null, next?.ArrivedAt,
                 pos?.Lat, pos?.Lng, pos?.RecordedAt,
                 pos is null ? null : (int)Math.Max(0, (now - pos.RecordedAt).TotalSeconds));
         }).ToList();

@@ -14,7 +14,7 @@ public class Payment : BaseEntity
     public Guid? CustomerId { get; set; }
     public Guid? InvoiceId { get; set; }
     public decimal Amount { get; set; }
-    /// <summary>"cash" | "transfer".</summary>
+    /// <summary>"cash" | "transfer", y en una recogida además "zelle" | "cashapp" ya confirmados por el dueño.</summary>
     public string Method { get; set; } = "cash";
     public DateTime PaidAt { get; set; } = DateTime.UtcNow;
     public string? Notes { get; set; }

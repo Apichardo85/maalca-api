@@ -13,7 +13,7 @@ namespace Maalca.Application.Services;
 /// </summary>
 public class EmbarquesService : IEmbarquesService
 {
-    private const string ModuleToken = "embarques";
+    private const string ModuleToken = Pickups.ModuleToken;
     private const int MaxName = 120;
     private const int MaxPromo = 300;
     private const decimal MaxPrice = 10_000_000m;
@@ -178,7 +178,7 @@ public class EmbarquesService : IEmbarquesService
         rate.SortOrder = r.SortOrder;
     }
 
-    private static CargoRateDto ToDto(CargoRate r) => new(
+    internal static CargoRateDto ToDto(CargoRate r) => new(
         r.Id, r.Name, r.NameEn, r.Unit, r.Price, r.RegisteredPrice,
         r.DestinationZoneId, r.PromoNote, r.PromoNoteEn, r.IsActive, r.SortOrder);
 

@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Maalca.Application.Services;
 
-public class RouteService : IRouteService
+public partial class RouteService : IRouteService
 {
     private static readonly string[] VehicleStatuses = { "disponible", "preparacion", "en_ruta", "entrega", "mantenimiento" };
 
@@ -315,6 +315,7 @@ public class RouteService : IRouteService
         if (route is null) return null;
         if (route.Status is not ("planned" or "loading"))
             throw new InvalidOperationException("Solo se puede cancelar una ruta que todavía no salió.");
+        await ReturnRequestsToPoolAsync(route, includeScheduled: true);
         route.Status = "cancelled";
         route.ClosedAt = DateTime.UtcNow;
         route.UpdatedAt = DateTime.UtcNow;
@@ -334,6 +335,8 @@ public class RouteService : IRouteService
         if (pending.Count > 0 && !request.MarkPendingAsSkipped)
             throw new InvalidOperationException($"Quedan {pending.Count} paradas sin visitar; márcalas como saltadas para cerrar.");
         foreach (var s in pending) s.Status = "skipped";
+        await MarkRequestsSkippedAsync(pending);
+        await ReturnRequestsToPoolAsync(route, includeScheduled: false);
 
         route.Status = "completed";
         route.ClosedAt = DateTime.UtcNow;
@@ -371,7 +374,7 @@ public class RouteService : IRouteService
         var payments = await _db.Payments.AsNoTracking().Where(p => paymentIds.Contains(p.Id)).ToListAsync();
 
         var delivered = Sum("delivery");
-        return new RouteReconciliationDto(
+        var dto = new RouteReconciliationDto(
             route.Id, route.Status, route.LoadedFull,
             delivered, Sum("return"), Sum("damaged"),
             route.LoadedFull.HasValue ? route.LoadedFull.Value - delivered : null,
@@ -383,6 +386,7 @@ public class RouteService : IRouteService
             deliveries.Sum(d => d.Items.Sum(i => Math.Round(i.Quantity * i.UnitPrice, 2))),
             payments.Where(p => p.Method == "cash").Sum(p => p.Amount),
             payments.Where(p => p.Method == "transfer").Sum(p => p.Amount));
+        return await WithPickupsAsync(dto, route, deliveries);
     }
 
     // ── Entregas ─────────────────────────────────────────────────────────────
@@ -393,10 +397,6 @@ public class RouteService : IRouteService
         var route = await LoadRouteAsync(affiliateId, routeId, track: true, restrictDriverId);
         var stop = route?.Stops.FirstOrDefault(s => s.Id == stopId);
         if (route is null || stop is null) return null;
-        // El registro de recogidas (Embarques) todavía no existe: esta operación es solo para paradas de entrega.
-        if (stop.CustomerId is not Guid customerId)
-            throw new InvalidOperationException("Esta parada es una recogida y no se registra como entrega.");
-
         var key = string.IsNullOrWhiteSpace(r.IdempotencyKey) ? null : r.IdempotencyKey.Trim();
         if (key is { Length: > 90 }) throw new ArgumentException("La clave de idempotencia es demasiado larga (máx. 90).");
         if (key is not null)
@@ -409,6 +409,9 @@ public class RouteService : IRouteService
             throw new InvalidOperationException("La ruta no está en curso; no se pueden registrar entregas.");
         if (stop.Status != "pending")
             throw new InvalidOperationException("Esa parada ya fue atendida.");
+        if (stop.PickupRequestId is not null) return await RegisterPickupAsync(route, stop, r, key, actorId, actorName);
+        // El check de la base garantiza que toda parada que no es recogida tiene cliente.
+        var customerId = stop.CustomerId!.Value;
 
         var items = (r.Items ?? Array.Empty<DeliveryItemInput>()).ToList();
         var lines = (r.Containers ?? Array.Empty<DeliveryContainerLine>()).ToList();
@@ -649,6 +652,8 @@ public class RouteService : IRouteService
         stop.Status = request.Status;
         stop.VisitedAt = DateTime.UtcNow;
         stop.Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
+        await MarkRequestsSkippedAsync(new[] { stop });
+        await PickupNotifications.EnqueueNextStopAsync(_db, route, stop.Id);
         route.UpdatedAt = DateTime.UtcNow;
         route.UpdatedBy = actorId;
         await _db.SaveChangesAsync();
@@ -757,7 +762,7 @@ public class RouteService : IRouteService
         {
             var dIds = g.Select(d => d.Id).ToHashSet();
             var dItems = g.SelectMany(d => d.Items)
-                .Select(i => new DeliveryItemDto(i.ItemId, i.Description, i.Quantity, i.UnitPrice, Math.Round(i.Quantity * i.UnitPrice, 2))).ToList();
+                .Select(i => new DeliveryItemDto(i.ItemId, i.Description, i.Quantity, i.UnitPrice, Math.Round(i.Quantity * i.UnitPrice, 2), i.CargoRateId, i.PickupRequestLineId)).ToList();
             var stopMoves = deliveryMoves.Where(m => dIds.Contains(m.DeliveryId)).ToList();
             var stopPays = g.Where(d => d.PaymentId != null && paymentsById.ContainsKey(d.PaymentId.Value))
                 .Select(d => paymentsById[d.PaymentId!.Value]).ToList();
@@ -769,6 +774,9 @@ public class RouteService : IRouteService
                 stopPays.Sum(p => p.Amount),
                 stopPays.Select(p => p.Method).Distinct().Count() == 1 ? stopPays[0].Method : (stopPays.Count > 1 ? "mixed" : null));
         });
+
+        var pickups = await LoadPickupsAsync(affiliateId, route.Stops);
+        var (pickupByStop, cargo) = await DriverPickupsAsync(route, pickups, deliveries);
 
         var stops = new List<DriverStopDto>();
         foreach (var s in route.Stops.OrderBy(s => s.SortOrder))
@@ -784,7 +792,7 @@ public class RouteService : IRouteService
             contractByCustomer.TryGetValue(customerId, out var contract);
 
             stops.Add(new DriverStopDto(
-                new RouteStopDto(s.Id, s.CustomerId, c?.Name ?? "—", c?.Phone, c?.Address, s.SortOrder, s.Status, s.VisitedAt, s.Notes, s.ArrivedAt, s.DepartedAt, c?.GpsLat, c?.GpsLng, s.Kind),
+                StopDto(s, c, pickups),
                 balanceByCustomer.TryGetValue(customerId, out var bal) ? bal : Array.Empty<ContainerBalanceItemDto>(),
                 anaquelesByCustomer.TryGetValue(customerId, out var an) ? an : Array.Empty<DriverAnaquelDto>(),
                 billing.Balance, billing.CreditOnAccount, billing.OpenInvoices.Any(o => o.IsOverdue), billing.OpenInvoices,
@@ -792,12 +800,13 @@ public class RouteService : IRouteService
                 contract?.CreditDays ?? c?.CreditDays,
                 MergeAgreedPrices(contract?.AgreedPrices,
                     priceListByCustomer.TryGetValue(customerId, out var listPrices) ? listPrices : null),
-                resultByStop.TryGetValue(s.Id, out var result) ? result : null));
+                resultByStop.TryGetValue(s.Id, out var result) ? result : null,
+                pickupByStop.GetValueOrDefault(s.Id)));
         }
 
         var types = await GetContainerTypesForSheetAsync(affiliateId);
         return new DriverSheetDto(route.Id, route.Name, route.RouteDate, route.Status, route.Vehicle?.Plate, route.LoadedFull,
-            stops, types, DateTime.UtcNow);
+            stops, types, DateTime.UtcNow, cargo);
     }
 
     /// <summary>
@@ -897,7 +906,9 @@ public class RouteService : IRouteService
         string? invoiceNumber = null;
         if (existing.InvoiceId.HasValue)
             invoiceNumber = await _db.Invoices.AsNoTracking().Where(i => i.Id == existing.InvoiceId.Value).Select(i => i.InvoiceNumber).FirstOrDefaultAsync();
-        var balance = await _containers.GetBalanceAsync(affiliateId, existing.CustomerId ?? Guid.Empty);
+        if (existing.CustomerId is not { } customerId)
+            return new RegisterDeliveryResultDto(ToDto(existing, paid), true, null, await PickupResultAsync(existing));
+        var balance = await _containers.GetBalanceAsync(affiliateId, customerId);
         return new RegisterDeliveryResultDto(ToDto(existing, paid, invoiceNumber), true, balance);
     }
 
@@ -998,6 +1009,9 @@ public class RouteService : IRouteService
             }
             stop.SortOrder = i + 1;
         }
+        // Las recogidas van después de los clientes: sin esto, agregar clientes les repetiría el número de orden.
+        var next = wanted.Count;
+        foreach (var pickup in route.Stops.Where(s => s.PickupRequestId.HasValue).OrderBy(s => s.SortOrder)) pickup.SortOrder = ++next;
     }
 
     private static DateTime NormalizeUtc(DateTime d) =>
@@ -1009,16 +1023,16 @@ public class RouteService : IRouteService
         var ids = route.Stops.Where(s => s.CustomerId.HasValue).Select(s => s.CustomerId!.Value).ToList();
         var customers = await _db.Customers.AsNoTracking().Where(c => c.AffiliateId == affiliateId && ids.Contains(c.Id))
             .ToDictionaryAsync(c => c.Id);
-        return ToDto(route, names, includeStops: true, customers);
+        return ToDto(route, names, includeStops: true, customers, await LoadPickupsAsync(affiliateId, route.Stops));
     }
 
-    private static RouteDto ToDto(DeliveryRoute r, Dictionary<Guid, string> driverNames, bool includeStops, Dictionary<Guid, Customer>? customers)
+    private static RouteDto ToDto(DeliveryRoute r, Dictionary<Guid, string> driverNames, bool includeStops, Dictionary<Guid, Customer>? customers, PickupContext? pickups = null)
     {
         var stops = includeStops
             ? r.Stops.OrderBy(s => s.SortOrder).Select(s =>
             {
                 customers!.TryGetValue(s.CustomerId ?? Guid.Empty, out var c);
-                return new RouteStopDto(s.Id, s.CustomerId, c?.Name ?? "—", c?.Phone, c?.Address, s.SortOrder, s.Status, s.VisitedAt, s.Notes, s.ArrivedAt, s.DepartedAt, c?.GpsLat, c?.GpsLng, s.Kind);
+                return StopDto(s, c, pickups ?? PickupContext.Empty);
             }).ToList()
             : new List<RouteStopDto>();
         return new RouteDto(
@@ -1046,7 +1060,7 @@ public class RouteService : IRouteService
 
     private static DeliveryDto ToDto(Delivery d, decimal? paymentAmount, string? invoiceNumber = null)
     {
-        var items = d.Items.Select(i => new DeliveryItemDto(i.ItemId, i.Description, i.Quantity, i.UnitPrice, Math.Round(i.Quantity * i.UnitPrice, 2))).ToList();
+        var items = d.Items.Select(i => new DeliveryItemDto(i.ItemId, i.Description, i.Quantity, i.UnitPrice, Math.Round(i.Quantity * i.UnitPrice, 2), i.CargoRateId, i.PickupRequestLineId)).ToList();
         return new DeliveryDto(d.Id, d.RouteStopId, d.CustomerId, d.DeliveredAt, items, items.Sum(i => i.LineTotal),
             d.PaymentId, paymentAmount, d.ReceivedBy, d.Notes, d.InvoiceId, invoiceNumber);
     }

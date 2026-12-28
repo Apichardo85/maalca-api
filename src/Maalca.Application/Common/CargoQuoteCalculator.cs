@@ -63,9 +63,8 @@ public static class CargoQuoteCalculator
                 unitPrice = isRegistered ? rate!.RegisteredPrice ?? rate.Price : rate!.Price;
                 lineTotal = Math.Round(unitPrice.Value * item.Quantity, 2, MidpointRounding.AwayFromZero);
             }
-            // Los pies cúbicos miden UN bulto (una bicicleta de 4 pies), no cuatro.
             if (status is CargoQuoteLineStatuses.Priced or CargoQuoteLineStatuses.NeedsQuote)
-                packages += rate?.Unit == CargoRateUnits.CubicFoot ? 1 : item.Quantity;
+                packages += PackagesOf(rate?.Unit, item.Quantity);
 
             lines.Add(new CargoQuoteLine(item.CargoRateId, item.Quantity, status, unitPrice, lineTotal));
         }
@@ -79,6 +78,19 @@ public static class CargoQuoteCalculator
             NeedsQuote: lines.Any(l => l.Status == CargoQuoteLineStatuses.NeedsQuote),
             IsValid: lines.All(l => l.Status is CargoQuoteLineStatuses.Priced or CargoQuoteLineStatuses.NeedsQuote));
     }
+
+    /// <summary>Bultos físicos de una línea. Los pies cúbicos miden UN bulto (una bicicleta de 4 pies), no cuatro.</summary>
+    public static int PackagesOf(string? unit, decimal quantity) =>
+        unit == CargoRateUnits.CubicFoot ? 1 : (int)quantity;
+
+    /// <summary>Por qué no se acepta una línea, para mostrarlo tal cual a quien llena el formulario.</summary>
+    public static string ErrorMessage(string status) => status switch
+    {
+        CargoQuoteLineStatuses.OtherZone => "Esa tarifa no aplica para la zona de destino elegida.",
+        CargoQuoteLineStatuses.InactiveRate => "Esa tarifa ya no está disponible.",
+        CargoQuoteLineStatuses.InvalidQuantity => "La cantidad debe ser mayor que 0, y sin decimales si no son pies cúbicos.",
+        _ => "Esa tarifa no existe en este negocio.",
+    };
 
     private static string StatusOf(CargoQuoteItem item, CargoRate? rate, Guid? destinationZoneId)
     {

@@ -13,6 +13,15 @@ namespace Maalca.Application.Common;
 public static class StoreAccounts
 {
     public const string ModuleToken = "pricelists";
+
+    /// <summary>
+    /// ¿El negocio tiene cuentas de cliente? Con listas de precio (tienda) o con Embarques, donde quien envía se registra
+    /// para reclamar su solicitud y tener el precio de registrado; "pricelists" no existe para ese tipo de negocio.
+    /// </summary>
+    public static bool IsEnabled(IEnumerable<string> activeModules) =>
+        activeModules.Any(m => m.Equals(ModuleToken, StringComparison.OrdinalIgnoreCase)
+            || m.Equals(Pickups.ModuleToken, StringComparison.OrdinalIgnoreCase));
+
     public const string Pending = "pending";
     public const string Approved = "approved";
     public const string Rejected = "rejected";
