@@ -122,4 +122,18 @@ public class QuoteFlowTests(TestDatabase database) : IClassFixture<TestDatabase>
         var line = p.Items.Single(); line.UnitPrice = 1000; line.DiscountPercent = 100; await db.SaveChangesAsync();
         Assert.Equal("Sent", (await svc.SendProposalAsync(a.Id, p.Id))!.Status);
     }
+
+    // Ponerle precio a la solicitud (el editor no manda las notas) no debe borrar el mensaje del cliente.
+    [DbFact] public async Task Editing_a_request_keeps_the_customer_message()
+    {
+        var a = await Store();
+        await using var db = database.NewContext();
+        var p = new Proposal { AffiliateId = a.Id, Source = "store_request", Status = "Draft", CustomerName = "C", Title = "T", Notes = "Mensaje del cliente: hola" };
+        db.Add(p); await db.SaveChangesAsync();
+        var svc = new ProposalService(db, new CustomerService(db), Silent<IProposalNotificationService>.New());
+        await svc.UpdateProposalAsync(a.Id, p.Id, new Proposal { CustomerName = "C", Title = "T", Amount = 5 });
+        Assert.Equal("Mensaje del cliente: hola", (await db.Proposals.AsNoTracking().SingleAsync(x => x.Id == p.Id)).Notes);
+        await svc.UpdateProposalAsync(a.Id, p.Id, new Proposal { CustomerName = "C", Title = "T", Amount = 5, Notes = "" });
+        Assert.True(string.IsNullOrEmpty((await db.Proposals.AsNoTracking().SingleAsync(x => x.Id == p.Id)).Notes));
+    }
 }

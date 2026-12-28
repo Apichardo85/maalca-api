@@ -315,7 +315,6 @@ public class ProposalService : IProposalService
         proposal.Title = input.Title.Trim();
         proposal.Description = input.Description;
         proposal.Currency = string.IsNullOrWhiteSpace(input.Currency) ? proposal.Currency : input.Currency.Trim().ToUpperInvariant();
-        proposal.Notes = input.Notes;
         proposal.AttachmentUrl = input.AttachmentUrl;
         proposal.AttachmentName = input.AttachmentName;
         proposal.ExpiresAt = input.ExpiresAt.HasValue
@@ -323,6 +322,8 @@ public class ProposalService : IProposalService
             : null;
         proposal.CustomerId = await OwnedCustomerIdAsync(affiliateId, input.CustomerId) ?? proposal.CustomerId;
         // null = no lo tocó (un cliente que aún no manda el campo); "" = lo borró.
+        // Las notas llevan el RNC y el mensaje que el cliente escribió al pedir la cotización; el editor no las manda.
+        if (input.Notes is not null) proposal.Notes = ProposalDefaults.CleanText(input.Notes, 4000);
         if (input.ContactName is not null) proposal.ContactName = ProposalDefaults.CleanText(input.ContactName, 200);
         if (input.Terms is not null) proposal.Terms = ProposalDefaults.CleanText(input.Terms, ProposalDefaults.MaxTermsLength);
         if (input.TaxLabel is not null) proposal.TaxLabel = ProposalDefaults.CleanText(input.TaxLabel, 40);
