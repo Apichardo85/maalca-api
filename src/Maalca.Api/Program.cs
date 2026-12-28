@@ -201,11 +201,18 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("MaalCaWeb", policy =>
     {
-        policy.WithOrigins(
-                "http://localhost:3000",
-                "http://localhost:3001",
-                "https://maalca.com",
-                "https://www.maalca.com")
+        var origins = new List<string>
+        {
+            "http://localhost:3000",
+            "http://localhost:3001",
+            "https://maalca.com",
+            "https://www.maalca.com",
+        };
+        // Solo el API de staging acepta la web de staging (Railway pone el nombre del entorno). Sin esto el navegador
+        // bloquea la cuenta de cliente, el carrito y la cotización en staging.maalca.com.
+        if (string.Equals(Environment.GetEnvironmentVariable("RAILWAY_ENVIRONMENT_NAME"), "staging", StringComparison.OrdinalIgnoreCase))
+            origins.Add("https://staging.maalca.com");
+        policy.WithOrigins(origins.ToArray())
               .AllowAnyHeader()
               .AllowAnyMethod()
               .AllowCredentials()
