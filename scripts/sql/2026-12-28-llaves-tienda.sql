@@ -7,7 +7,8 @@
 --
 -- Orden de despliegue: este SQL (COMMIT) → maalca-api → maalca-web. Idempotente: solo toca llaves en NULL.
 -- Termina en ROLLBACK como ensayo. Para aplicar: revisa los conteos, cambia la última línea a COMMIT y córrelo completo.
--- Reversa (después de COMMIT): los "Id" que lista el paso 0 son los únicos que cambian; se pueden volver a NULL.
+-- Reversa: guarda la salida de los pasos 1 y 2 de la corrida con COMMIT. Esos "Id" son los únicos que cambian y se
+-- pueden volver a NULL.
 
 BEGIN;
 
@@ -55,7 +56,8 @@ WITH m AS (
 UPDATE "StoreCustomers" sc
 SET "CustomerId" = m.customer_id, "UpdatedAt" = now()
 FROM m
-WHERE m.sc_id = sc."Id" AND m.n = 1 AND sc."CustomerId" IS NULL;
+WHERE m.sc_id = sc."Id" AND m.n = 1 AND sc."CustomerId" IS NULL
+RETURNING sc."Id" AS cuenta_enlazada, sc."CustomerId" AS ficha;
 
 -- 2) Pedidos de invitado → cuenta de tienda (una sola cuenta con ese correo en el negocio).
 WITH m AS (
@@ -70,7 +72,8 @@ WITH m AS (
 UPDATE "Orders" o
 SET "StoreCustomerId" = m.sc_id
 FROM m
-WHERE m.order_id = o."Id" AND m.n = 1 AND o."StoreCustomerId" IS NULL;
+WHERE m.order_id = o."Id" AND m.n = 1 AND o."StoreCustomerId" IS NULL
+RETURNING o."Id" AS pedido_enlazado, o."StoreCustomerId" AS cuenta;
 
 -- 3) Lo que quedó sin llave por ambigüedad: se enlaza a mano (Listas de precio > Miembros > Enlazar con cliente).
 SELECT a."Slug", sc."Id" AS store_customer_id, sc."Email", sc."Status"

@@ -12,6 +12,10 @@ namespace Maalca.Application.Services;
 /// </summary>
 public record DocumentTaxDto(string Mode, decimal Rate, string? Label)
 {
+    /// <summary>Lo que ve un cliente con lista exenta: el documento no puede decir que el precio lleva el impuesto incluido.</summary>
+    public DocumentTaxDto ForExempt(string? language) => Mode != "included" ? this with { Rate = 0m }
+        : this with { Rate = 0m, Label = string.Equals(language, "en", StringComparison.OrdinalIgnoreCase) ? "Tax (exempt)" : "Impuesto (exento)" };
+
     public decimal LineRate => Mode is "added" or "sales_tax" ? Rate : 0m;
 }
 
@@ -61,12 +65,16 @@ public static class ProposalDefaults
     public static void Apply(Proposal proposal, Affiliate affiliate, DocumentTaxDto tax)
     {
         if (proposal.ExpiresAt is null && affiliate.ProposalDefaultValidityDays is int days and > 0)
-            proposal.ExpiresAt = DateTime.SpecifyKind(DateTime.UtcNow.Date.AddDays(days + 1).AddTicks(-1), DateTimeKind.Utc);
+            proposal.ExpiresAt = ValidUntil(days);
         if (string.IsNullOrWhiteSpace(proposal.Terms) && !string.IsNullOrWhiteSpace(affiliate.ProposalDefaultTerms))
             proposal.Terms = affiliate.ProposalDefaultTerms;
         if (string.IsNullOrWhiteSpace(proposal.TaxLabel) && tax.Mode != "none")
             proposal.TaxLabel = tax.Label;
     }
+
+    /// <summary>Hoy + días, fin del día UTC.</summary>
+    public static DateTime ValidUntil(int days) =>
+        DateTime.SpecifyKind(DateTime.UtcNow.Date.AddDays(days + 1).AddTicks(-1), DateTimeKind.Utc);
 
     public static string? CleanText(string? value, int max)
     {

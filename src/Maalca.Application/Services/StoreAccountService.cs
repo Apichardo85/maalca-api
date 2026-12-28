@@ -389,7 +389,9 @@ public class StoreAccountService : IStoreAccountService
             // Solo por llave: la que ya tiene la cuenta, o la ficha que el dueño eligió al aprobar ("Enlazar con
             // cliente existente"). Sin ninguna, se crea su ficha; si el contacto coincide con otra, queda marcada como
             // posible duplicado para que el dueño decida en Clientes (nunca se funde sola por correo).
-            var linkId = account.CustomerId ?? linkToCustomerId;
+            // La elección del dueño manda: una cuenta pendiente que ya cotizó tiene una ficha creada sola.
+            var previousId = account.CustomerId;
+            var linkId = linkToCustomerId ?? previousId;
             Customer? existing = linkId is { } lid
                 ? await _db.Customers.FirstOrDefaultAsync(c => c.Id == lid && c.AffiliateId == account.AffiliateId)
                 : null;
@@ -429,11 +431,27 @@ public class StoreAccountService : IStoreAccountService
                 existing.UpdatedAt = DateTime.UtcNow;
             }
             await _db.SaveChangesAsync();
+            if (linkToCustomerId is { } chosen && previousId is { } old && old != chosen)
+                await MoveAccountRecordsAsync(account, old, chosen);
         }
         catch (DbUpdateException)
         {
             // Carrera entre dos aprobaciones: el cliente ya existe y no hay nada que hacer.
         }
+    }
+
+    /// <summary>
+    /// El dueño enlazó la cuenta con otra ficha: lo que hizo esta cuenta (por su llave StoreCustomerId) pasa a la elegida.
+    /// La ficha anterior no se borra; queda como posible duplicado para que el dueño la una o la separe en Clientes.
+    /// </summary>
+    private async Task MoveAccountRecordsAsync(StoreCustomer account, Guid oldId, Guid newId)
+    {
+        await _db.Proposals.Where(p => p.AffiliateId == account.AffiliateId && p.StoreCustomerId == account.Id && p.CustomerId == oldId)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.CustomerId, (Guid?)newId));
+        await _db.Orders.Where(o => o.AffiliateId == account.AffiliateId && o.StoreCustomerId == account.Id && o.CustomerId == oldId)
+            .ExecuteUpdateAsync(s => s.SetProperty(o => o.CustomerId, (Guid?)newId));
+        await _db.Customers.Where(c => c.Id == oldId && c.AffiliateId == account.AffiliateId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.PossibleDuplicateOfId, (Guid?)newId));
     }
 
     public async Task<StoreSettingsDto?> GetSettingsAsync(Guid affiliateId)

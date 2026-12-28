@@ -1564,9 +1564,15 @@ app.MapPost("/api/affiliates/{affiliateId:guid}/proposals/{id:guid}/send", async
         return Results.Forbid();
     if (ctx.User.FindFirst("role")?.Value == "Staff")
         return Results.Forbid();
-    var result = await proposalService.SendProposalAsync(affiliateId, id);
-    if (result == null) return Results.NotFound();
-    return Results.Ok(result);
+    try
+    {
+        var result = await proposalService.SendProposalAsync(affiliateId, id);
+        return result == null ? Results.NotFound() : Results.Ok(result);
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.Conflict(new { error = new { code = "NOT_SENDABLE", message = ex.Message } });
+    }
 });
 
 app.MapDelete("/api/affiliates/{affiliateId:guid}/proposals/{id:guid}", async (HttpContext ctx, IProposalService proposalService, Guid affiliateId, Guid id) =>

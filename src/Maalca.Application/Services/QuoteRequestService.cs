@@ -113,7 +113,8 @@ public class QuoteRequestService : IQuoteRequestService
         var list = account?.PriceList;
         // Impuesto del documento: el ITBIS de Facturación si el negocio lo configuró, si no el de venta de siempre.
         var tax = await BusinessTax.ForDocumentsAsync(_db, affiliate);
-        var taxRate = list?.TaxExempt == true ? 0m : tax.LineRate;
+        if (list?.TaxExempt == true) tax = tax.ForExempt(affiliate.Language);
+        var taxRate = tax.LineRate;
         var proposal = new Proposal
         {
             AffiliateId = affiliate.Id,

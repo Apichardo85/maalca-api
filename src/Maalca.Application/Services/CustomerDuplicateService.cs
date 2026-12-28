@@ -98,6 +98,12 @@ public class CustomerDuplicateService : ICustomerDuplicateService
             target.Rnc ??= dup.Rnc;
             target.Address ??= dup.Address;
             if (target.GpsLat is null || target.GpsLng is null) { target.GpsLat = dup.GpsLat; target.GpsLng = dup.GpsLng; }
+            // Condiciones comerciales: la duplicada se borra, así que lo que solo ella tenía se perdería.
+            target.PriceListId ??= dup.PriceListId;
+            target.CreditDays ??= dup.CreditDays;
+            target.BillingCycle ??= dup.BillingCycle;
+            target.DeliveryFrequency ??= dup.DeliveryFrequency;
+            target.RouteId ??= dup.RouteId;
             target.TotalVisits += dup.TotalVisits;
             target.NoShows += dup.NoShows;
             if (dup.LastVisit is { } lv && (target.LastVisit is null || lv > target.LastVisit)) target.LastVisit = lv;

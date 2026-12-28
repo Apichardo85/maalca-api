@@ -436,6 +436,14 @@ public class ProposalService : IProposalService
             .Include(p => p.Affiliate)
             .FirstOrDefaultAsync(p => p.Id == id && p.AffiliateId == affiliateId);
         if (proposal is null) return null;
+        // La vigencia por defecto se fijó al crear la solicitud; si el dueño responde después, saldría ya vencida y el
+        // cliente no podría aceptarla. Se cuenta de nuevo desde el envío; sin vigencia por defecto, el dueño elige la fecha.
+        if (proposal.ExpiresAt is { } expires && expires < DateTime.UtcNow)
+        {
+            if (proposal.Affiliate?.ProposalDefaultValidityDays is not (int and > 0))
+                throw new InvalidOperationException("La fecha de vencimiento ya pasó. Edítala antes de enviar. / The expiration date has passed. Edit it before sending.");
+            proposal.ExpiresAt = ProposalDefaults.ValidUntil(proposal.Affiliate.ProposalDefaultValidityDays.Value);
+        }
         proposal.Status = "Sent";
         proposal.SentAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
