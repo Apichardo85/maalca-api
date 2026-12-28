@@ -257,6 +257,9 @@ public class Affiliate : BaseEntity
     // sitio público, que usa la preferencia de cada visitante (useSimpleLanguage). "es" es el
     // default porque es el idioma con el que se creó todo el catálogo existente hasta ahora.
     public string Language { get; set; } = "es";
+    // Idioma de la página pública: "visitor" (hoy: el del navegador o lo que el visitante eligió) | "business" (la
+    // primera visita abre en Language; el botón ES/EN sigue disponible). Se elige en Diseño > Configuración.
+    public string LanguagePolicy { get; set; } = "visitor";
     public BoardTheme BoardTheme { get; set; } = BoardTheme.Dark;
     public BoardLayout BoardLayout { get; set; } = BoardLayout.Classic;
     public BoardTransitionEffect TransitionEffect { get; set; } = BoardTransitionEffect.Fade;

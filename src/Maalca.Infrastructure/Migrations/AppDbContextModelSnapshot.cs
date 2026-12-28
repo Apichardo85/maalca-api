@@ -241,6 +241,13 @@ namespace Maalca.Infrastructure.Migrations
                         .HasMaxLength(2)
                         .HasColumnType("character varying(2)");
 
+                    b.Property<string>("LanguagePolicy")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("visitor");
+
                     b.Property<int>("Locations")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
@@ -2270,6 +2277,9 @@ namespace Maalca.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasComputedColumnSql("CASE WHEN length(regexp_replace(COALESCE(\"Phone\", ''), '[^0-9]', '', 'g')) >= 10 THEN right(regexp_replace(COALESCE(\"Phone\", ''), '[^0-9]', '', 'g'), 10) ELSE NULLIF(regexp_replace(COALESCE(\"Phone\", ''), '[^0-9]', '', 'g'), '') END", true);
 
+                    b.Property<Guid?>("PossibleDuplicateOfId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("PriceListId")
                         .HasColumnType("uuid");
 
@@ -2293,6 +2303,8 @@ namespace Maalca.Infrastructure.Migrations
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("PossibleDuplicateOfId");
 
                     b.HasIndex("AffiliateId", "EmailKey");
 
@@ -9603,6 +9615,11 @@ namespace Maalca.Infrastructure.Migrations
                         .HasForeignKey("AffiliateId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("PossibleDuplicateOfId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Affiliate");
                 });

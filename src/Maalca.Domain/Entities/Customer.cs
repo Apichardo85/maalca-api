@@ -44,6 +44,12 @@ public class Customer : AuditableEntity
     public int? CreditDays { get; set; }
     /// <summary>Lista de precios que aplica a este cliente (PriceList). Sin navegación en esta tarea.</summary>
     public Guid? PriceListId { get; set; }
+    /// <summary>
+    /// Ficha que podría ser la misma persona o empresa (mismo teléfono o correo de contacto). Se marca al crear la ficha
+    /// de un invitado o de una cuenta sin enlazar, en vez de fundirla sola con la existente: el dueño decide en Clientes
+    /// si las une (llave a llave) o si son distintas. Null = sin aviso.
+    /// </summary>
+    public Guid? PossibleDuplicateOfId { get; set; }
 
     public Affiliate? Affiliate { get; set; }
 }

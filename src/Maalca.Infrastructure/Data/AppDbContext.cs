@@ -186,6 +186,7 @@ public class AppDbContext : DbContext
             entity.Property(e => e.StoreSignupFields).HasMaxLength(1000);
             entity.Property(e => e.NotificationEmail).HasMaxLength(200);
             entity.Property(e => e.ProposalDefaultTerms).HasMaxLength(2000);
+            entity.Property(e => e.LanguagePolicy).HasMaxLength(20).HasDefaultValue("visitor");
             entity.Property(e => e.SalesTaxRate).HasPrecision(6, 3);
             entity.Property(e => e.SalesTaxState).HasMaxLength(2);
             entity.HasKey(e => e.Id);
@@ -707,6 +708,10 @@ public class AppDbContext : DbContext
                 @"NULLIF(lower(btrim(COALESCE(""Email"", ''))), '')", stored: true);
             entity.HasIndex(e => new { e.AffiliateId, e.PhoneKey });
             entity.HasIndex(e => new { e.AffiliateId, e.EmailKey });
+            entity.HasOne<Customer>()
+                  .WithMany()
+                  .HasForeignKey(e => e.PossibleDuplicateOfId)
+                  .OnDelete(DeleteBehavior.SetNull);
             entity.Property(e => e.GpsLat).HasPrecision(9, 6);
             entity.Property(e => e.GpsLng).HasPrecision(9, 6);
             entity.Property(e => e.BillingCycle).HasMaxLength(20);

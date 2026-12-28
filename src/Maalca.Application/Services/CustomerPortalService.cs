@@ -50,9 +50,10 @@ public class CustomerPortalService : ICustomerPortalService
         var account = await _db.StoreCustomers.AsNoTracking().FirstOrDefaultAsync(c =>
             c.AffiliateId == affiliate.Id && c.SupabaseUserId == supabaseUserId && c.Status == StoreAccounts.Approved);
         if (account is null) return null;
-        var email = account.Email.Trim().ToLowerInvariant();
-        var customer = await _db.Customers.AsNoTracking().FirstOrDefaultAsync(c =>
-            c.AffiliateId == affiliate.Id && c.Email != null && c.Email.ToLower() == email);
+        // Por llave: la ficha enlazada a la cuenta (StoreCustomer.CustomerId), no la que tenga el mismo correo.
+        var customer = account.CustomerId is { } cid
+            ? await _db.Customers.AsNoTracking().FirstOrDefaultAsync(c => c.AffiliateId == affiliate.Id && c.Id == cid)
+            : null;
         return new Who(affiliate, account, customer);
     }
 

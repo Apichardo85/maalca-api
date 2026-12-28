@@ -66,6 +66,7 @@ builder.Services.AddScoped<ITableReservationService, TableReservationService>();
 builder.Services.AddScoped<ITimeBlockService, TimeBlockService>();
 builder.Services.AddScoped<IProposalService, ProposalService>();
 builder.Services.AddScoped<IProposalDocumentService, ProposalDocumentService>();
+builder.Services.AddScoped<ICustomerDuplicateService, CustomerDuplicateService>();
 builder.Services.AddScoped<IServiceService, ServiceService>();
 builder.Services.AddScoped<IActivityService, ActivityService>();
 builder.Services.AddScoped<ICommunityProgramService, CommunityProgramService>();
@@ -944,7 +945,7 @@ app.MapPost("/api/affiliates/{affiliateId:guid}/customers", async (HttpContext c
         if (string.IsNullOrWhiteSpace(customer.Address))
             return Results.BadRequest(new { error = new { code = "INVALID_REQUEST", message = "La dirección es obligatoria." } });
     }
-    // El portal enlaza la cuenta con la ficha por correo en minúsculas.
+    // Correo en minúsculas (el portal enlaza la cuenta con su ficha por llave, StoreCustomer.CustomerId).
     if (!string.IsNullOrWhiteSpace(customer.Email)) customer.Email = customer.Email.Trim().ToLowerInvariant();
     if (!string.IsNullOrWhiteSpace(customer.Address)) customer.Address = customer.Address.Trim();
     var result = await customerService.CreateCustomerAsync(affiliateId, customer);
@@ -974,6 +975,27 @@ app.MapDelete("/api/affiliates/{affiliateId:guid}/customers/{id:guid}", async (H
         return Results.NotFound();
     return Results.NoContent();
 });
+
+// Posible duplicado (fichas nuevas que no se funden solas por correo o teléfono): el dueño las une o las separa.
+app.MapPost("/api/affiliates/{affiliateId:guid}/customers/{id:guid}/merge", async (HttpContext ctx, ICustomerDuplicateService svc, Guid affiliateId, Guid id, MergeCustomersRequest request) =>
+{
+    if (!IsActiveAffiliate(ctx, affiliateId) || IsStaff(ctx)) return Results.Forbid();
+    try
+    {
+        var target = await svc.MergeAsync(affiliateId, id, request.TargetId);
+        return target is null ? Results.NotFound() : Results.Ok(target);
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.Conflict(new { error = new { code = "NOT_MERGEABLE", message = ex.Message } });
+    }
+}).RequireAuthorization();
+
+app.MapPost("/api/affiliates/{affiliateId:guid}/customers/{id:guid}/not-duplicate", async (HttpContext ctx, ICustomerDuplicateService svc, Guid affiliateId, Guid id) =>
+{
+    if (!IsActiveAffiliate(ctx, affiliateId) || IsStaff(ctx)) return Results.Forbid();
+    return await svc.DismissAsync(affiliateId, id) ? Results.NoContent() : Results.NotFound();
+}).RequireAuthorization();
 
 // Tarea #249 — historial real de un cliente para la pantalla /space/{slug}/clientes: junta
 // Appointments/Invoices (vínculo desde siempre) + QueueEntries/TableReservations/Proposals
@@ -5725,7 +5747,8 @@ app.MapGet("/api/space/{slug}", async (
             affiliate.StoreLayout == "marketplace" ? "marketplace" : "boutique",
             PublicCatalogService.ParseCoverDisplay(affiliate.Settings),
             StoreSaleModes.Normalize(affiliate.StoreSaleMode),
-            affiliate.StoreQuoteShowPrices),
+            affiliate.StoreQuoteShowPrices,
+            affiliate.LanguagePolicy == "business" ? "business" : "visitor"),
         items, realCount,
         new ProgressDto(
             FirstProductAdded: completedKeys.Contains(MilestoneKeys.FirstProductAdded),

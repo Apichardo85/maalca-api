@@ -43,9 +43,9 @@ public static class StoreAccounts
     }
 
     /// <summary>
-    /// Cliente del CRM de una cuenta de tienda, por llave. Si la cuenta ya tiene CustomerId se usa ese; si no (cuentas
-    /// anteriores al enlace), se resuelve una vez por su llave de contacto y se guarda el CustomerId en la cuenta, así
-    /// las siguientes veces ya no se compara texto. Lo usan el pedido y la solicitud de cotización.
+    /// Cliente del CRM de una cuenta de tienda, por llave. Si la cuenta ya tiene CustomerId se usa ese; si no, se le crea
+    /// su ficha (marcada como posible duplicado si el contacto coincide con otra) y se guarda la llave en la cuenta.
+    /// Lo usan el pedido y la solicitud de cotización.
     /// </summary>
     public static async Task<Customer?> LinkCustomerAsync(AppDbContext db, ICustomerService customers, Guid affiliateId, Guid storeCustomerId)
     {
@@ -62,12 +62,10 @@ public static class StoreAccounts
         var name = !string.IsNullOrWhiteSpace(account.BusinessName) ? account.BusinessName!.Trim()
             : !string.IsNullOrWhiteSpace(account.Name) ? account.Name.Trim() : email;
         var phone = string.IsNullOrWhiteSpace(account.Phone) ? null : account.Phone.Trim();
-        var customer = await customers.ResolveOrCreateCustomerAsync(affiliateId, name, phone, email);
-        if (customer is not null && account.CustomerId != customer.Id)
-        {
-            account.CustomerId = customer.Id;
-            await db.SaveChangesAsync();
-        }
+        // Sin llave: ficha propia (no se funde por correo); si coincide con otra, queda como posible duplicado.
+        var customer = await Maalca.Application.Services.CustomerDuplicates.CreateAsync(db, customers, affiliateId, name, phone, email, account.TaxId);
+        account.CustomerId = customer.Id;
+        await db.SaveChangesAsync();
         return customer;
     }
 }

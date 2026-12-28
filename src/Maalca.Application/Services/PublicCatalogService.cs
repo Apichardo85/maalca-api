@@ -331,7 +331,8 @@ public class PublicCatalogService : IPublicCatalogService
             ParseCoverDisplay(a.Settings),
             StoreSaleModes.Normalize(a.StoreSaleMode),
             a.StoreQuoteShowPrices,
-            string.IsNullOrWhiteSpace(a.Country) ? null : a.Country.Trim().ToUpperInvariant());
+            string.IsNullOrWhiteSpace(a.Country) ? null : a.Country.Trim().ToUpperInvariant(),
+            a.LanguagePolicy == "business" ? "business" : "visitor");
     }
 
     // "coverDisplay": "band" | "overlay". Cualquier otra cosa = null (cada plantilla decide su default).

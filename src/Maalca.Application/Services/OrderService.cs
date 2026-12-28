@@ -630,7 +630,18 @@ public class OrderService : IOrderService
             : await _db.Customers.Where(c => c.AffiliateId == affiliateId && customerIds.Contains(c.Id))
                 .ToDictionaryAsync(c => c.Id);
 
-        return orders.Select(o => ToDto(o, o.CustomerId is { } cid && customers.TryGetValue(cid, out var c) ? c : null)).ToList();
+        // Título de la propuesta de origen, por la llave Order.ProposalId (una sola consulta).
+        var proposalIds = orders.Where(o => o.ProposalId != null).Select(o => o.ProposalId!.Value).Distinct().ToList();
+        var titles = proposalIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await _db.Proposals.AsNoTracking().Where(p => p.AffiliateId == affiliateId && proposalIds.Contains(p.Id))
+                .ToDictionaryAsync(p => p.Id, p => p.Title);
+
+        return orders.Select(o =>
+        {
+            var dto = ToDto(o, o.CustomerId is { } cid && customers.TryGetValue(cid, out var c) ? c : null);
+            return o.ProposalId is { } pid && titles.TryGetValue(pid, out var t) ? dto with { ProposalTitle = t } : dto;
+        }).ToList();
     }
 
     public async Task<OrderDto?> UpdateStatusAsync(Guid affiliateId, Guid orderId, string status, int? estimatedMinutes = null)
@@ -1345,7 +1356,8 @@ public class OrderService : IOrderService
         o.ShippedAt,
         o.TaxRate,
         o.LabelUrl,
-        o.LabelCost
+        o.LabelCost,
+        o.ProposalId
     );
 
     private static ShippingAddressDto? ShipToOf(Order o) =>

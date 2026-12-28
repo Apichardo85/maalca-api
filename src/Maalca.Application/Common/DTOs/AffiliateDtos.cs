@@ -57,7 +57,9 @@ public record UpdateAffiliateProfileRequest(
     // Modo de venta de la tienda: "buy" (carrito y pago, como siempre) | "quote" (solo cotización) | "both".
     string? StoreSaleMode = null,
     // En modo cotización: true = los miembros con sesión ven sus precios; false = nadie ve precios.
-    bool? StoreQuoteShowPrices = null
+    bool? StoreQuoteShowPrices = null,
+    // Idioma de la página pública: "visitor" | "business" (ver Affiliate.LanguagePolicy).
+    string? LanguagePolicy = null
 );
 
 public record AffiliatePublicProfileDto(

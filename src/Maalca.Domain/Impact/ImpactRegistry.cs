@@ -67,9 +67,9 @@ public static class ImpactRegistry
                     R(Rd, "Toca lo que el negocio paga o si está visible. Solo el admin.", "Touches what the business pays or whether it is live. Admin only.", Billing, Public, Modules)),
                 (new[] { "ModulosActivos", "ModulosCortesia", "Modules", "Features", "BusinessType" },
                     R(Rd, "Prende o apaga módulos: cambia lo que el negocio puede usar.", "Turns modules on or off: changes what the business can use.", Modules, Panel, Public)),
-                (new[] { "Currency", "Country", "Timezone", "SalesTaxRate", "SalesTaxOnShipping", "SalesTaxState", "Language" },
+                (new[] { "Currency", "Country", "Timezone", "SalesTaxRate", "SalesTaxOnShipping", "SalesTaxState", "Language", "LanguagePolicy" },
                     R(Rd, "Moneda, país, zona horaria o impuestos: afecta cobros, horarios y reportes.", "Currency, country, time zone or taxes: affects charges, schedules and reports.", Orders, Taxes, Receipts, Booking)),
-                (new[] { "PickupNewCustomerLimit", "PickupNoShowRequiresCard", "StoreSignupMode", "StoreDefaultPriceListId", "StoreSignupNote", "StoreLayout", "StoreSaleMode", "StoreQuoteShowPrices" },
+                (new[] { "PickupNewCustomerLimit", "PickupNoShowRequiresCard", "StoreSignupMode", "StoreDefaultPriceListId", "StoreSignupNote", "StoreLayout", "StoreSaleMode", "StoreQuoteShowPrices", "StoreSignupFields", "NotificationEmail", "TestModeUntil", "ProposalDefaultValidityDays", "ProposalDefaultTerms" },
                     R(Y, "Reglas de cobro y de la tienda: confirma con el cliente.", "Payment and store rules: confirm with the customer.", Orders, Public)),
                 (new[] { "AdFrequency", "BoardTheme", "BoardLayout", "TransitionEffect", "BoardOrientation", "BoardPanels", "Settings" },
                     R(Y, "Se ve en vivo en las TVs del local.", "Shows live on the store's TVs.", Tv))

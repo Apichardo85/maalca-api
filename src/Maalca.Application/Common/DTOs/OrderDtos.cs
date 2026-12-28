@@ -86,7 +86,11 @@ public record OrderDto(
     DateTime? ShippedAt = null,
     decimal? TaxRate = null,
     string? LabelUrl = null,
-    decimal? LabelCost = null
+    decimal? LabelCost = null,
+    // Pedido que salió de una cotización aceptada (Channel = "Quote"): la llave a la propuesta y su título, para que
+    // el panel diga "Desde la propuesta · {título}" y no muestre tiempos de cocina ni mesa.
+    Guid? ProposalId = null,
+    string? ProposalTitle = null
 );
 
 /// <summary>Reglas de confianza para pagar al recoger (dashboard → Pedidos).</summary>

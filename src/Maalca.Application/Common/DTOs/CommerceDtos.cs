@@ -177,10 +177,14 @@ public record StoreCustomerDto(
     Guid Id, string Name, string Email, string? Phone, string? BusinessName, string? TaxId, string? Message,
     string Status, Guid? PriceListId, string? PriceListName, string? Notes, DateTime CreatedAt, DateTime? ApprovedAt,
     int OrderCount,
-    string? Address = null, decimal? GpsLat = null, decimal? GpsLng = null, string? DeliveryFrequency = null, bool WantsCredit = false);
+    string? Address = null, decimal? GpsLat = null, decimal? GpsLng = null, string? DeliveryFrequency = null, bool WantsCredit = false,
+    // Ficha de Clientes enlazada (llave). La usan "Crear contrato" y la ficha del miembro.
+    Guid? CustomerId = null);
 
 /// <summary>Dueño: aprobar/rechazar, asignar lista y notas. Null = no tocar.</summary>
-public record UpdateStoreCustomerRequest(string? Status, Guid? PriceListId, bool ClearPriceList = false, string? Notes = null);
+/// <summary>LinkCustomerId: al aprobar, enlaza la cuenta con una ficha de Clientes que ya existe ("Enlazar con cliente
+/// existente"). Null = se crea su ficha.</summary>
+public record UpdateStoreCustomerRequest(string? Status, Guid? PriceListId, bool ClearPriceList = false, string? Notes = null, Guid? LinkCustomerId = null);
 
 /// <summary>Fields null en un PUT = no se toca lo guardado. En un GET siempre viene resuelto (lo guardado o la regla de siempre),
 /// con FieldsCustom = false si el negocio nunca lo configuró.</summary>

@@ -55,7 +55,9 @@ public record BusinessDto(
     string? CoverDisplay = null,
     // Modo de venta de la tienda ("buy" | "quote" | "both") y si los miembros ven precios en modo cotización.
     string StoreSaleMode = "buy",
-    bool StoreQuoteShowPrices = true
+    bool StoreQuoteShowPrices = true,
+    // Idioma de la página pública ("visitor" | "business") — lo lee Diseño > Configuración.
+    string LanguagePolicy = "visitor"
 );
 
 public record ProcessStepDto(string Title, string Description);

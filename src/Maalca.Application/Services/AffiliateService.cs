@@ -153,6 +153,13 @@ public class AffiliateService : IAffiliateService
         }
         if (request.StoreQuoteShowPrices != null)
             affiliate.StoreQuoteShowPrices = request.StoreQuoteShowPrices.Value;
+        if (request.LanguagePolicy != null)
+        {
+            var policy = request.LanguagePolicy.Trim().ToLowerInvariant();
+            if (policy is not ("visitor" or "business"))
+                throw new ArgumentException("LanguagePolicy must be visitor or business.");
+            affiliate.LanguagePolicy = policy;
+        }
         if (request.CoverDisplay != null)
         {
             var cover = request.CoverDisplay.Trim().ToLowerInvariant();

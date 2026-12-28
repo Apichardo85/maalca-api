@@ -57,7 +57,9 @@ public record AffiliatePublicDto(
     // En modo cotización, si los miembros con sesión ven sus precios.
     bool StoreQuoteShowPrices = true,
     // País del negocio (ISO-2). La vitrina lo usa para el símbolo de la moneda: USD fuera de EE. UU. sale "US$".
-    string? Country = null
+    string? Country = null,
+    // "business" = la primera visita abre en Language aunque el navegador diga otro idioma; "visitor" = como siempre.
+    string LanguagePolicy = "visitor"
     // Causas ya no viene acá -- tiene su propio endpoint público
     // /api/public/affiliates/{slug}/causas (backlog 2026-09-25, ver Causa.cs).
 );

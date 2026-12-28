@@ -42,11 +42,14 @@ public class StoreAccountService : IStoreAccountService
     private readonly IOwnerNotificationService _owner;
     private readonly IStoreAccountNotificationService _notify;
 
-    public StoreAccountService(AppDbContext db, IOwnerNotificationService owner, IStoreAccountNotificationService notify)
+    private readonly ICustomerService _customers;
+
+    public StoreAccountService(AppDbContext db, IOwnerNotificationService owner, IStoreAccountNotificationService notify, ICustomerService customers)
     {
         _db = db;
         _owner = owner;
         _notify = notify;
+        _customers = customers;
     }
 
     /// <summary>Negocio publicado con cuentas de cliente (ver StoreAccounts.IsEnabled); si no, no hay cuentas.</summary>
@@ -171,6 +174,7 @@ public class StoreAccountService : IStoreAccountService
             // Doble clic / dos pestañas: el índice único ya la creó. Se devuelve lo que hay.
             return await GetMeAsync(slug, supabaseUserId);
         }
+        await LinkGuestOrdersAsync(affiliate.Id, account);
         if (open)
         {
             await EnsureCustomerAsync(account);
@@ -251,19 +255,10 @@ public class StoreAccountService : IStoreAccountService
         if (affiliate is null) return null;
         var account = await _db.StoreCustomers.AsNoTracking()
             .Where(c => c.AffiliateId == affiliate.Id && c.SupabaseUserId == supabaseUserId)
-            .Select(c => new { c.Id, c.Email }).FirstOrDefaultAsync();
+            .Select(c => new { c.Id }).FirstOrDefaultAsync();
         if (account is null) return Array.Empty<StoreOrderSummaryDto>();
+        // Solo por llave. Los pedidos de invitado se enlazan una vez, al crear la cuenta (LinkGuestOrdersAsync).
         var accountId = (Guid?)account.Id;
-
-        // Pedidos hechos antes de tener cuenta (como invitado): se enlazan por el correo ya verificado de la sesión.
-        var email = (account.Email ?? string.Empty).Trim().ToLower();
-        if (email.Length > 0)
-        {
-            await _db.Orders
-                .Where(o => o.AffiliateId == affiliate.Id && o.StoreCustomerId == null
-                            && o.CustomerEmail != null && o.CustomerEmail.ToLower() == email)
-                .ExecuteUpdateAsync(set => set.SetProperty(o => o.StoreCustomerId, accountId));
-        }
 
         var orders = await _db.Orders.AsNoTracking()
             .Where(o => o.AffiliateId == affiliate.Id && o.StoreCustomerId == accountId)
@@ -347,7 +342,12 @@ public class StoreAccountService : IStoreAccountService
             justApproved = status == StoreAccounts.Approved && account.Status != StoreAccounts.Approved;
             if (justApproved) account.ApprovedAt = DateTime.UtcNow;
             account.Status = status;
-            if (justApproved) await EnsureCustomerAsync(account);
+            if (justApproved)
+            {
+                if (r.LinkCustomerId is { } want && !await _db.Customers.AnyAsync(c => c.Id == want && c.AffiliateId == affiliateId))
+                    throw new ArgumentException("Ese cliente no es de este negocio.");
+                await EnsureCustomerAsync(account, r.LinkCustomerId);
+            }
         }
         if (r.ClearPriceList) account.PriceListId = null;
         else if (r.PriceListId is { } listId)
@@ -380,19 +380,22 @@ public class StoreAccountService : IStoreAccountService
     // tienda" y la pantalla de Clientes salía vacía, así que no se le podía facturar ni cobrarle
     // en el punto de venta sin volver a escribirlo a mano. Se da de alta (o se actualiza) al
     // aprobarlo. Falla abierto: si esto revienta, la aprobación ya está guardada.
-    private async Task EnsureCustomerAsync(StoreCustomer account)
+    private async Task EnsureCustomerAsync(StoreCustomer account, Guid? linkToCustomerId = null)
     {
         try
         {
             var email = account.Email.Trim().ToLowerInvariant();
             var name = string.IsNullOrWhiteSpace(account.BusinessName) ? account.Name : account.BusinessName!;
-            // Llave primero: si la cuenta ya está enlazada a su cliente del CRM, se usa ese. El correo solo sirve
-            // para enlazar cuentas viejas una vez; desde ahí la relación es por CustomerId.
-            Customer? existing = account.CustomerId is { } linkedId
-                ? await _db.Customers.FirstOrDefaultAsync(c => c.Id == linkedId && c.AffiliateId == account.AffiliateId)
+            // Solo por llave: la que ya tiene la cuenta, o la ficha que el dueño eligió al aprobar ("Enlazar con
+            // cliente existente"). Sin ninguna, se crea su ficha; si el contacto coincide con otra, queda marcada como
+            // posible duplicado para que el dueño decida en Clientes (nunca se funde sola por correo).
+            var linkId = account.CustomerId ?? linkToCustomerId;
+            Customer? existing = linkId is { } lid
+                ? await _db.Customers.FirstOrDefaultAsync(c => c.Id == lid && c.AffiliateId == account.AffiliateId)
                 : null;
-            existing ??= await _db.Customers.FirstOrDefaultAsync(c =>
-                c.AffiliateId == account.AffiliateId && c.Email != null && c.Email.ToLower() == email);
+            var duplicateOf = existing is null
+                ? (await _customers.FindCustomerAsync(account.AffiliateId, account.Phone, email))?.Id
+                : null;
 
             if (existing is null)
             {
@@ -408,6 +411,7 @@ public class StoreAccountService : IStoreAccountService
                     GpsLng = account.GpsLng,
                     DeliveryFrequency = account.DeliveryFrequency,
                     Status = "Active",
+                    PossibleDuplicateOfId = duplicateOf,
                 };
                 _db.Customers.Add(created);
                 account.CustomerId = created.Id;
@@ -520,7 +524,7 @@ public class StoreAccountService : IStoreAccountService
     private static StoreCustomerDto ToDto(StoreCustomer c, int orders) => new(
         c.Id, c.Name, c.Email, c.Phone, c.BusinessName, c.TaxId, c.Message, c.Status,
         c.PriceListId, c.PriceList?.Name, c.Notes, c.CreatedAt, c.ApprovedAt, orders,
-        c.Address, c.GpsLat, c.GpsLng, c.DeliveryFrequency, c.WantsCredit);
+        c.Address, c.GpsLat, c.GpsLng, c.DeliveryFrequency, c.WantsCredit, c.CustomerId);
 
     private static string NormalizeMode(string? mode) => mode == "open" ? "open" : "approval";
 
@@ -539,17 +543,30 @@ public class StoreAccountService : IStoreAccountService
         (status is OrderStatus.Paid or OrderStatus.Preparing or OrderStatus.Ready or OrderStatus.Fulfilled)
         && !((paymentMethod == "PayAtPickup" || paymentMethod == "PayAtTable") && collectedAt is null);
 
-    /// <summary>Cuenta de tienda de un cliente del CRM: por llave (StoreCustomer.CustomerId); el correo solo es el
-    /// respaldo para cuentas que aún no tienen la llave (anteriores al enlace o sin backfill).</summary>
-    private async Task<StoreCustomer?> AccountForCustomerAsync(Guid affiliateId, Guid customerId, string? email)
-    {
-        var byKey = await _db.StoreCustomers.AsNoTracking().Include(c => c.PriceList)
+    /// <summary>Cuenta de tienda de un cliente del CRM, solo por llave (StoreCustomer.CustomerId). Las cuentas viejas
+    /// sin la llave se rellenan una vez con el SQL de la fase 3 (scripts/sql/2026-12-28-llaves-tienda.sql).</summary>
+    private Task<StoreCustomer?> AccountForCustomerAsync(Guid affiliateId, Guid customerId, string? _ = null) =>
+        _db.StoreCustomers.AsNoTracking().Include(c => c.PriceList)
             .FirstOrDefaultAsync(c => c.AffiliateId == affiliateId && c.CustomerId == customerId);
-        if (byKey is not null) return byKey;
-        var e = email?.Trim().ToLower();
-        if (string.IsNullOrEmpty(e)) return null;
-        return await _db.StoreCustomers.AsNoTracking().Include(c => c.PriceList)
-            .FirstOrDefaultAsync(c => c.AffiliateId == affiliateId && c.CustomerId == null && c.Email.ToLower() == e);
+
+    /// <summary>
+    /// Pedidos que hizo como invitado antes de tener cuenta: se enlazan una sola vez, al crear la cuenta, con el correo
+    /// que Supabase ya verificó, y la llave queda guardada en Order.StoreCustomerId. Desde ahí "Mis pedidos" lee solo por
+    /// llave. Falla abierto: si esto revienta, la cuenta ya está creada.
+    /// </summary>
+    private async Task LinkGuestOrdersAsync(Guid affiliateId, StoreCustomer account)
+    {
+        var email = account.Email?.Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(email)) return;
+        try
+        {
+            var accountId = (Guid?)account.Id;
+            await _db.Orders
+                .Where(o => o.AffiliateId == affiliateId && o.StoreCustomerId == null
+                            && o.CustomerEmail != null && o.CustomerEmail.ToLower() == email)
+                .ExecuteUpdateAsync(set => set.SetProperty(o => o.StoreCustomerId, accountId));
+        }
+        catch (Exception) { /* sin pedidos enlazados; no tumba el registro */ }
     }
 
     public async Task<CustomerInsightsDto?> GetCustomerInsightsAsync(Guid affiliateId, Guid customerId)
@@ -654,15 +671,15 @@ public class StoreAccountService : IStoreAccountService
         var customers = await _db.Customers.AsNoTracking()
             .Where(c => c.AffiliateId == affiliateId && ids.Contains(c.Id))
             .Select(c => new { c.Id, c.Name, c.Email, c.Phone }).ToListAsync();
-        var emails = customers.Where(c => c.Email != null).Select(c => c.Email!.ToLower()).ToList();
+        // Empresa de la cuenta de tienda, por llave (StoreCustomer.CustomerId).
         var business = await _db.StoreCustomers.AsNoTracking()
-            .Where(s => s.AffiliateId == affiliateId && emails.Contains(s.Email.ToLower()))
-            .Select(s => new { Email = s.Email.ToLower(), s.BusinessName }).ToListAsync();
+            .Where(s => s.AffiliateId == affiliateId && s.CustomerId != null && ids.Contains(s.CustomerId!.Value))
+            .Select(s => new { CustomerId = s.CustomerId!.Value, s.BusinessName }).ToListAsync();
 
         return bought.GroupBy(o => o.CustomerId).Select(g =>
         {
             var c = customers.FirstOrDefault(x => x.Id == g.Key);
-            var biz = c?.Email is { } e ? business.FirstOrDefault(b => b.Email == e.ToLower())?.BusinessName : null;
+            var biz = business.FirstOrDefault(b => b.CustomerId == g.Key)?.BusinessName;
             var spent = g.Sum(o => o.Total);
             return new CustomerSalesRowDto(g.Key, c?.Name ?? "—", c?.Email, c?.Phone, biz,
                 g.Count(), spent, Math.Round(spent / g.Count(), 2), g.Max(o => o.CreatedAt));

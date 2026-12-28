@@ -146,10 +146,11 @@ public class QuoteRequestService : IQuoteRequestService
         }).ToList();
         ProposalLines.Replace(proposal, lines, items.Keys.ToHashSet());
 
-        // Cliente del CRM por llave: el de la cuenta (y se guarda el enlace); si es invitado, por su contacto.
+        // Cliente del CRM por llave: el de la cuenta (y se guarda el enlace). Un invitado tiene siempre su ficha nueva;
+        // si su teléfono o correo coincide con otra, queda marcada como posible duplicado para que el dueño decida.
         var customer = account is not null
             ? await StoreAccounts.LinkCustomerAsync(_db, _customers, affiliate.Id, account.StoreCustomerId)
-            : await _customers.ResolveOrCreateCustomerAsync(affiliate.Id, company ?? contactName!, phone, email);
+            : await CustomerDuplicates.CreateAsync(_db, _customers, affiliate.Id, company ?? contactName!, phone, email, taxId);
         proposal.CustomerId = customer?.Id;
         if (customer is not null && taxId is not null && string.IsNullOrWhiteSpace(customer.Rnc))
             customer.Rnc = taxId;
@@ -158,9 +159,14 @@ public class QuoteRequestService : IQuoteRequestService
         await _db.SaveChangesAsync();
 
         var who = company ?? contactName!;
+        var dupName = customer?.PossibleDuplicateOfId is { } dupId
+            ? await _db.Customers.AsNoTracking().Where(c => c.Id == dupId).Select(c => c.Name).FirstOrDefaultAsync()
+            : null;
         await _owner.NotifyAsync(affiliate.Id, "quote_request",
-            "Nueva solicitud de cotización", $"{who} pidió cotización de {proposal.Items.Count} producto(s).",
-            "New quote request", $"{who} requested a quote for {proposal.Items.Count} product(s).",
+            "Nueva solicitud de cotización",
+            $"{who} pidió cotización de {proposal.Items.Count} producto(s)." + (dupName is null ? "" : $" Posible duplicado de {dupName} en Clientes."),
+            "New quote request",
+            $"{who} requested a quote for {proposal.Items.Count} product(s)." + (dupName is null ? "" : $" Possible duplicate of {dupName} in Customers."),
             "proposals", proposal.Id);
 
         return new QuoteRequestResultDto(true, proposal.Items.Count);
