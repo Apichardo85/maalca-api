@@ -434,8 +434,20 @@ public class ProposalService : IProposalService
     {
         var proposal = await _context.Proposals
             .Include(p => p.Affiliate)
+            .Include(p => p.Items)
             .FirstOrDefaultAsync(p => p.Id == id && p.AffiliateId == affiliateId);
         if (proposal is null) return null;
+        // Una solicitud de la tienda nace con el precio del catálogo, que en "precio bajo consulta" es 0: enviarla sin
+        // completar sería una oferta gratis que el cliente puede aceptar. Para regalar una línea: precio y 100 % de descuento.
+        if (proposal.Source == "store_request")
+        {
+            var missing = proposal.Items.Where(i => i.UnitPrice <= 0).OrderBy(i => i.SortOrder).Select(i => i.Description).ToList();
+            if (missing.Count > 0)
+            {
+                var names = string.Join(", ", missing.Take(3)) + (missing.Count > 3 ? $" (+{missing.Count - 3})" : "");
+                throw new InvalidOperationException($"Falta el precio de: {names}. Edítala antes de enviar. / Missing price for: {names}. Edit it before sending.");
+            }
+        }
         // La vigencia por defecto se fijó al crear la solicitud; si el dueño responde después, saldría ya vencida y el
         // cliente no podría aceptarla. Se cuenta de nuevo desde el envío; sin vigencia por defecto, el dueño elige la fecha.
         if (proposal.ExpiresAt is { } expires && expires < DateTime.UtcNow)

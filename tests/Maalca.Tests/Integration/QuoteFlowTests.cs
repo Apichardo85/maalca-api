@@ -103,4 +103,23 @@ public class QuoteFlowTests(TestDatabase database) : IClassFixture<TestDatabase>
         Assert.Equal("Draft", (await db.Proposals.AsNoTracking().SingleAsync(p => p.Id == late.Id)).Status);
         Assert.Equal(future, (await svc.SendProposalAsync(a.Id, ok.Id))!.ExpiresAt);
     }
+
+    // Producto "precio bajo consulta": la solicitud nace en 0 y no se puede enviar hasta ponerle precio.
+    [DbFact] public async Task Store_request_without_price_cannot_be_sent()
+    {
+        var a = await Store();
+        await using var db = database.NewContext();
+        var item = new InventoryItem { AffiliateId = a.Id, Name = "Autoclave", UnitPrice = 0, Status = "Active", IsPubliclyVisible = true };
+        db.Add(item); await db.SaveChangesAsync();
+        var q = new QuoteRequestService(db, new CustomerService(db), Silent<IOwnerNotificationService>.New());
+        await q.CreateAsync(a.Slug!, new CreateQuoteRequestDto(new[] { new QuoteRequestLineDto(item.Id, 1) }, ContactName: "Ana", Phone: "8095550100"), null);
+        var svc = new ProposalService(db, new CustomerService(db), Silent<IProposalNotificationService>.New());
+        var p = await db.Proposals.Include(x => x.Items).SingleAsync(x => x.AffiliateId == a.Id);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.SendProposalAsync(a.Id, p.Id));
+        Assert.Contains("Autoclave", ex.Message);
+        Assert.Equal("Draft", (await db.Proposals.AsNoTracking().SingleAsync(x => x.Id == p.Id)).Status);
+        // Regalada a propósito (precio y 100 % de descuento) sí sale.
+        var line = p.Items.Single(); line.UnitPrice = 1000; line.DiscountPercent = 100; await db.SaveChangesAsync();
+        Assert.Equal("Sent", (await svc.SendProposalAsync(a.Id, p.Id))!.Status);
+    }
 }
