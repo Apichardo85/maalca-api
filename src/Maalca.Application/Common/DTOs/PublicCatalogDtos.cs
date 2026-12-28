@@ -55,7 +55,9 @@ public record AffiliatePublicDto(
     // Modo de venta ("buy" | "quote" | "both"): en "quote" la vitrina cambia el carrito por "Solicitar cotización".
     string StoreSaleMode = "buy",
     // En modo cotización, si los miembros con sesión ven sus precios.
-    bool StoreQuoteShowPrices = true
+    bool StoreQuoteShowPrices = true,
+    // País del negocio (ISO-2). La vitrina lo usa para el símbolo de la moneda: USD fuera de EE. UU. sale "US$".
+    string? Country = null
     // Causas ya no viene acá -- tiene su propio endpoint público
     // /api/public/affiliates/{slug}/causas (backlog 2026-09-25, ver Causa.cs).
 );

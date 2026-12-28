@@ -330,7 +330,8 @@ public class PublicCatalogService : IPublicCatalogService
             a.StoreLayout == "marketplace" ? "marketplace" : "boutique",
             ParseCoverDisplay(a.Settings),
             StoreSaleModes.Normalize(a.StoreSaleMode),
-            a.StoreQuoteShowPrices);
+            a.StoreQuoteShowPrices,
+            string.IsNullOrWhiteSpace(a.Country) ? null : a.Country.Trim().ToUpperInvariant());
     }
 
     // "coverDisplay": "band" | "overlay". Cualquier otra cosa = null (cada plantilla decide su default).
