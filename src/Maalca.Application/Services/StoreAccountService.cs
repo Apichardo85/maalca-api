@@ -349,6 +349,13 @@ public class StoreAccountService : IStoreAccountService
                 await EnsureCustomerAsync(account, r.LinkCustomerId);
             }
         }
+        // Miembro ya aprobado que quedó sin ficha (el relleno de llaves lo dejó ambiguo): el dueño lo enlaza a mano.
+        if (!justApproved && r.LinkCustomerId is { } link && account.Status == StoreAccounts.Approved && account.CustomerId is null)
+        {
+            if (!await _db.Customers.AnyAsync(c => c.Id == link && c.AffiliateId == affiliateId))
+                throw new ArgumentException("Ese cliente no es de este negocio.");
+            await EnsureCustomerAsync(account, link);
+        }
         if (r.ClearPriceList) account.PriceListId = null;
         else if (r.PriceListId is { } listId)
         {
