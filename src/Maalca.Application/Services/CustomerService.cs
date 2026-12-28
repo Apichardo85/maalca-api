@@ -33,11 +33,14 @@ public class CustomerService : ICustomerService
         var total = await query.CountAsync();
         var totalPages = (int)Math.Ceiling((double)total / limit);
 
+        // Las fichas con aviso de posible duplicado van primero: el dueño las ve sin buscarlas (C8 del plan de Brechen).
         var data = await query
-            .OrderByDescending(c => c.CreatedAt)
+            .OrderByDescending(c => c.PossibleDuplicateOfId != null)
+            .ThenByDescending(c => c.CreatedAt)
             .Skip((page - 1) * limit)
             .Take(limit)
             .ToListAsync();
+        await FillDuplicateNamesAsync(affiliateId, data);
 
         return new PaginatedResponse<Customer>
         {
@@ -50,7 +53,20 @@ public class CustomerService : ICustomerService
 
     public async Task<Customer?> GetCustomerAsync(Guid affiliateId, Guid id)
     {
-        return await _context.Customers.FirstOrDefaultAsync(c => c.Id == id && c.AffiliateId == affiliateId);
+        var customer = await _context.Customers.FirstOrDefaultAsync(c => c.Id == id && c.AffiliateId == affiliateId);
+        if (customer is not null) await FillDuplicateNamesAsync(affiliateId, [customer]);
+        return customer;
+    }
+
+    private async Task FillDuplicateNamesAsync(Guid affiliateId, IReadOnlyCollection<Customer> customers)
+    {
+        var ids = customers.Where(c => c.PossibleDuplicateOfId.HasValue).Select(c => c.PossibleDuplicateOfId!.Value).Distinct().ToList();
+        if (ids.Count == 0) return;
+        var names = await _context.Customers.AsNoTracking()
+            .Where(c => c.AffiliateId == affiliateId && ids.Contains(c.Id))
+            .ToDictionaryAsync(c => c.Id, c => c.Name);
+        foreach (var c in customers)
+            if (c.PossibleDuplicateOfId is { } d && names.TryGetValue(d, out var n)) c.PossibleDuplicateOfName = n;
     }
 
     public async Task<Customer> CreateCustomerAsync(Guid affiliateId, Customer customer)

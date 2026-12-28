@@ -51,5 +51,9 @@ public class Customer : AuditableEntity
     /// </summary>
     public Guid? PossibleDuplicateOfId { get; set; }
 
+    /// <summary>Nombre de la ficha de PossibleDuplicateOfId, para el aviso en Clientes. No se guarda: lo llena la lista.</summary>
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public string? PossibleDuplicateOfName { get; set; }
+
     public Affiliate? Affiliate { get; set; }
 }
