@@ -1629,6 +1629,9 @@ app.MapGet("/api/public/proposals/{token:guid}", async (IProposalService proposa
         businessName = result.Affiliate?.Name ?? "",
         businessCountry = result.Affiliate?.Country,
         businessLanguage = result.Affiliate?.Language,
+        // La página de la propuesta sigue la misma política de idioma que la tienda, y comparte la elección del visitante.
+        businessLanguagePolicy = result.Affiliate?.LanguagePolicy == "business" ? "business" : "visitor",
+        businessSlug = result.Affiliate?.Slug,
         seller = new
         {
             name = result.Affiliate?.Name ?? "",
