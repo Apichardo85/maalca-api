@@ -237,6 +237,12 @@ public class Affiliate : BaseEntity
     // con "[Prueba]" en el asunto. Expira solo (24 h desde que se enciende). Ver TestModeHeader.
     public DateTime? TestModeUntil { get; set; }
 
+    // Documento comercial (fase 2 del plan de Brechen): toda propuesta nueva, manual o pedida desde la tienda, nace con
+    // ExpiresAt = hoy + estos días y con estas condiciones, editables en la propuesta. Null = como hoy (sin vigencia ni
+    // condiciones por defecto).
+    public int? ProposalDefaultValidityDays { get; set; }
+    public string? ProposalDefaultTerms { get; set; }
+
     // Impuesto de venta: tasa en PORCENTAJE (ej. 8.00 = 8%). Null = sin configurar → comportamiento de siempre
     // (el impuesto que manda la página, acotado). Con valor, el API calcula el impuesto de cada pedido online.
     // SalesTaxOnShipping: el envío también paga impuesto (en NY sí, cuando lo que se envía es gravable).

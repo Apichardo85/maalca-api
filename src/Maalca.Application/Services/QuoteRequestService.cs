@@ -111,21 +111,27 @@ public class QuoteRequestService : IQuoteRequestService
             throw new ArgumentException("Ya recibimos tus solicitudes recientes. Te contactaremos pronto.");
 
         var list = account?.PriceList;
-        var taxRate = list?.TaxExempt == true ? 0m : affiliate.SalesTaxRate ?? 0m;
+        // Impuesto del documento: el ITBIS de Facturación si el negocio lo configuró, si no el de venta de siempre.
+        var tax = await BusinessTax.ForDocumentsAsync(_db, affiliate);
+        var taxRate = list?.TaxExempt == true ? 0m : tax.LineRate;
         var proposal = new Proposal
         {
             AffiliateId = affiliate.Id,
             Source = "store_request",
             Status = "Draft",
+            // La empresa es el cliente del documento; la persona va aparte para saludarla por su nombre.
             CustomerName = company ?? contactName!,
+            ContactName = company is not null ? contactName : null,
             CustomerEmail = email,
             CustomerPhone = phone,
             Title = affiliate.Language == "en" ? $"Quote request · {company ?? contactName}" : $"Solicitud de cotización · {company ?? contactName}",
-            Description = Clip(r.Message, 2000),
+            // Description es lo que escribe el dueño para el cliente; el mensaje del cliente queda en notas internas.
+            Description = null,
             Currency = string.IsNullOrWhiteSpace(affiliate.Currency) ? "USD" : affiliate.Currency.ToUpperInvariant(),
-            Notes = BuildNotes(contactName, company, taxId, list?.Name),
+            Notes = BuildNotes(taxId, list?.Name, Clip(r.Message, 2000), affiliate.Language == "en"),
             StoreCustomerId = account?.StoreCustomerId,
         };
+        ProposalDefaults.Apply(proposal, affiliate, tax);
         var lines = wanted.Where(w => items.ContainsKey(w.ItemId)).Select(w =>
         {
             var item = items[w.ItemId];
@@ -160,13 +166,15 @@ public class QuoteRequestService : IQuoteRequestService
         return new QuoteRequestResultDto(true, proposal.Items.Count);
     }
 
-    private static string? BuildNotes(string? contact, string? company, string? taxId, string? priceList)
+    private static string? BuildNotes(string? taxId, string? priceList, string? message, bool en)
     {
         var parts = new List<string>();
-        if (company is not null && contact is not null) parts.Add($"Contacto: {contact}");
-        if (taxId is not null) parts.Add($"RNC/ID fiscal: {taxId}");
-        if (priceList is not null) parts.Add($"Lista de precios: {priceList}");
-        return parts.Count == 0 ? null : string.Join(" · ", parts);
+        if (taxId is not null) parts.Add(en ? $"Tax ID: {taxId}" : $"RNC/ID fiscal: {taxId}");
+        if (priceList is not null) parts.Add(en ? $"Price list: {priceList}" : $"Lista de precios: {priceList}");
+        var head = parts.Count == 0 ? null : string.Join(" · ", parts);
+        if (message is null) return head;
+        var msg = en ? $"Customer message: {message}" : $"Mensaje del cliente: {message}";
+        return head is null ? msg : $"{head}\n{msg}";
     }
 
     private static string? Clip(string? v, int max)

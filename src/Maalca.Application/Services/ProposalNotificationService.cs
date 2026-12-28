@@ -49,7 +49,11 @@ public class ProposalNotificationService : IProposalNotificationService
                 brandColor = brand.Color,
                 customerEmail = proposal.CustomerEmail,
                 customerName = proposal.CustomerName,
+                // Saludo: la persona si la cotización es a nombre de una empresa.
+                greetingName = string.IsNullOrWhiteSpace(proposal.ContactName) ? proposal.CustomerName : proposal.ContactName,
                 businessName,
+                businessCountry = proposal.Affiliate?.Country,
+                businessLanguage = proposal.Affiliate?.Language,
                 title = proposal.Title,
                 description = proposal.Description,
                 amount = proposal.Amount,

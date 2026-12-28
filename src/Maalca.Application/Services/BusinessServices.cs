@@ -282,6 +282,15 @@ public class ProposalService : IProposalService
             proposal.CustomerId = customer?.Id;
         }
 
+        // Documento comercial: contacto, condiciones e impuesto limpios; lo que no venga lo hereda del negocio
+        // (vigencia y condiciones por defecto, nombre del impuesto).
+        proposal.ContactName = ProposalDefaults.CleanText(proposal.ContactName, 200);
+        proposal.Terms = ProposalDefaults.CleanText(proposal.Terms, ProposalDefaults.MaxTermsLength);
+        proposal.TaxLabel = ProposalDefaults.CleanText(proposal.TaxLabel, 40);
+        var affiliate = await _context.Affiliates.AsNoTracking().FirstOrDefaultAsync(a => a.Id == affiliateId);
+        if (affiliate is not null)
+            ProposalDefaults.Apply(proposal, affiliate, await BusinessTax.ForDocumentsAsync(_context, affiliate));
+
         ProposalLines.Replace(proposal, lines, await OwnedItemIdsAsync(affiliateId, lines));
 
         _context.Proposals.Add(proposal);
@@ -313,6 +322,10 @@ public class ProposalService : IProposalService
             ? DateTime.SpecifyKind(input.ExpiresAt.Value.Date.AddDays(1).AddTicks(-1), DateTimeKind.Utc)
             : null;
         proposal.CustomerId = await OwnedCustomerIdAsync(affiliateId, input.CustomerId) ?? proposal.CustomerId;
+        // null = no lo tocó (un cliente que aún no manda el campo); "" = lo borró.
+        if (input.ContactName is not null) proposal.ContactName = ProposalDefaults.CleanText(input.ContactName, 200);
+        if (input.Terms is not null) proposal.Terms = ProposalDefaults.CleanText(input.Terms, ProposalDefaults.MaxTermsLength);
+        if (input.TaxLabel is not null) proposal.TaxLabel = ProposalDefaults.CleanText(input.TaxLabel, 40);
 
         var lines = input.Items?.ToList() ?? new List<ProposalItem>();
         _context.ProposalItems.RemoveRange(proposal.Items);
@@ -446,6 +459,7 @@ public class ProposalService : IProposalService
     public async Task<Proposal?> GetPublicProposalAsync(Guid token)
         => await _context.Proposals.AsNoTracking()
             .Include(p => p.Affiliate)
+            .Include(p => p.Customer)
             .Include(p => p.Items.OrderBy(i => i.SortOrder))
             .FirstOrDefaultAsync(p => p.Token == token);
 

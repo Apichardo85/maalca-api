@@ -154,6 +154,12 @@ public record JoinStoreRequest(string Name, string? Phone, string? BusinessName,
 
 public record MemberPriceDto(Guid ItemId, decimal Price);
 
+/// <summary>Cotización del miembro. Status: received (borrador, aún sin respuesta) | Sent | Accepted | Declined | Expired.
+/// Amount y Token solo cuando el negocio ya la envió.</summary>
+public record StoreQuoteSummaryDto(
+    Guid Id, string Title, string Status, decimal? Amount, string Currency, int LineCount,
+    DateTime CreatedAt, DateTime? SentAt, DateTime? ExpiresAt, Guid? Token);
+
 public record StoreOrderSummaryDto(
     Guid Id, DateTime CreatedAt, string Status, decimal Total, string Currency, int ItemCount,
     string? FulfillmentType, string? TrackingToken, string? PriceListName,

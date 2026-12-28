@@ -185,6 +185,7 @@ public class AppDbContext : DbContext
             entity.Property(e => e.StoreSignupNote).HasMaxLength(500);
             entity.Property(e => e.StoreSignupFields).HasMaxLength(1000);
             entity.Property(e => e.NotificationEmail).HasMaxLength(200);
+            entity.Property(e => e.ProposalDefaultTerms).HasMaxLength(2000);
             entity.Property(e => e.SalesTaxRate).HasPrecision(6, 3);
             entity.Property(e => e.SalesTaxState).HasMaxLength(2);
             entity.HasKey(e => e.Id);
@@ -1451,6 +1452,9 @@ public class AppDbContext : DbContext
             entity.Property(e => e.Amount).HasPrecision(18, 2);
             entity.Property(e => e.Currency).HasMaxLength(3).IsRequired();
             entity.HasIndex(e => e.Token).IsUnique();
+            entity.Property(e => e.ContactName).HasMaxLength(200);
+            entity.Property(e => e.TaxLabel).HasMaxLength(40);
+            entity.Property(e => e.Terms).HasMaxLength(2000);
             entity.HasOne(e => e.Affiliate)
                   .WithMany()
                   .HasForeignKey(e => e.AffiliateId)

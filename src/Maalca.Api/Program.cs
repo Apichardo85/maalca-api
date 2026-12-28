@@ -65,6 +65,7 @@ builder.Services.AddScoped<IAppointmentService, AppointmentService>();
 builder.Services.AddScoped<ITableReservationService, TableReservationService>();
 builder.Services.AddScoped<ITimeBlockService, TimeBlockService>();
 builder.Services.AddScoped<IProposalService, ProposalService>();
+builder.Services.AddScoped<IProposalDocumentService, ProposalDocumentService>();
 builder.Services.AddScoped<IServiceService, ServiceService>();
 builder.Services.AddScoped<IActivityService, ActivityService>();
 builder.Services.AddScoped<ICommunityProgramService, CommunityProgramService>();
@@ -1557,14 +1558,65 @@ app.MapDelete("/api/affiliates/{affiliateId:guid}/proposals/{id:guid}", async (H
     return Results.NoContent();
 });
 
-app.MapGet("/api/public/proposals/{token:guid}", async (IProposalService proposalService, Guid token) =>
+// Documento comercial: vigencia y condiciones por defecto (Propuestas > Ajustes) e impuesto que usan las cotizaciones.
+app.MapGet("/api/affiliates/{id:guid}/proposal-settings", async (HttpContext ctx, IProposalDocumentService svc, Guid id) =>
+{
+    if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+    var dto = await svc.GetSettingsAsync(id);
+    return dto is null ? Results.NotFound() : Results.Ok(dto);
+}).RequireAuthorization();
+
+app.MapPut("/api/affiliates/{id:guid}/proposal-settings", async (HttpContext ctx, IProposalDocumentService svc, Guid id, UpdateProposalSettingsDto request) =>
+{
+    if (!IsActiveAffiliate(ctx, id) || IsStaff(ctx)) return Results.Forbid();
+    try
+    {
+        var dto = await svc.UpdateSettingsAsync(id, request);
+        return dto is null ? Results.NotFound() : Results.Ok(dto);
+    }
+    catch (ArgumentException ex) { return InvalidInput(ex); }
+}).RequireAuthorization();
+
+// Bandeja de solicitudes: contadores del menú (cotizaciones de la tienda sin responder, miembros por aprobar,
+// propuestas enviadas que esperan al cliente).
+app.MapGet("/api/affiliates/{id:guid}/inbox/counts", async (HttpContext ctx, IProposalDocumentService svc, Guid id) =>
+{
+    if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
+    return Results.Ok(await svc.GetInboxCountsAsync(id));
+}).RequireAuthorization();
+
+app.MapGet("/api/public/proposals/{token:guid}", async (IProposalService proposalService, AppDbContext db, Guid token) =>
 {
     var result = await proposalService.GetPublicProposalAsync(token);
     if (result == null)
         return Results.NotFound(new { error = new { code = "NOT_FOUND", message = "Propuesta no encontrada." } });
+    // Partes del documento B2B: razón social y RNC del vendedor (su perfil fiscal) y del comprador (su ficha del CRM,
+    // por la llave Proposal.CustomerId). Solo sale en la propuesta de ese cliente, que ya está detrás de su token.
+    var fiscal = await db.FiscalProfiles.AsNoTracking()
+        .Where(f => f.AffiliateId == result.AffiliateId)
+        .Select(f => new { f.LegalName, f.Rnc, f.Address })
+        .FirstOrDefaultAsync();
     return Results.Ok(new
     {
         businessName = result.Affiliate?.Name ?? "",
+        businessCountry = result.Affiliate?.Country,
+        businessLanguage = result.Affiliate?.Language,
+        seller = new
+        {
+            name = result.Affiliate?.Name ?? "",
+            legalName = string.IsNullOrWhiteSpace(fiscal?.LegalName) ? null : fiscal!.LegalName,
+            taxId = string.IsNullOrWhiteSpace(fiscal?.Rnc) ? null : fiscal!.Rnc,
+            address = string.IsNullOrWhiteSpace(fiscal?.Address) ? null : fiscal!.Address,
+        },
+        buyer = new
+        {
+            name = result.CustomerName,
+            contactName = result.ContactName,
+            taxId = string.IsNullOrWhiteSpace(result.Customer?.Rnc) ? null : result.Customer!.Rnc,
+        },
+        contactName = result.ContactName,
+        taxLabel = result.TaxLabel,
+        terms = result.Terms,
         businessLogoUrl = result.Affiliate?.LogoUrl,
         businessPrimaryColor = result.Affiliate?.PrimaryColor,
         title = result.Title,
@@ -4425,6 +4477,15 @@ app.MapPost("/api/public/store/{slug}/portal/contract/accept", async (HttpContex
         return result is null ? Results.NotFound() : Results.Ok(result);
     }
     catch (ArgumentException ex) { return InvalidInput(ex); }
+}).AllowAnonymous();
+
+// Mis cotizaciones: las que pidió el miembro con su cuenta (llave Proposal.StoreCustomerId). Un borrador no trae monto.
+app.MapGet("/api/public/store/{slug}/quotes", async (HttpContext ctx, IStoreAccountService svc, string slug) =>
+{
+    var sub = StoreUser(ctx);
+    if (string.IsNullOrEmpty(sub)) return Results.Unauthorized();
+    var quotes = await svc.GetMyQuotesAsync(slug, sub);
+    return quotes is null ? Results.NotFound() : Results.Ok(quotes);
 }).AllowAnonymous();
 
 app.MapGet("/api/public/store/{slug}/orders", async (HttpContext ctx, IStoreAccountService svc, string slug) =>

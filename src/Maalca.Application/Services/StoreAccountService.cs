@@ -15,6 +15,7 @@ public interface IStoreAccountService
     Task<StoreMeDto?> JoinAsync(string slug, string supabaseUserId, string email, JoinStoreRequest request);
     Task<IReadOnlyList<MemberPriceDto>?> GetPricesAsync(string slug, string supabaseUserId);
     Task<IReadOnlyList<StoreOrderSummaryDto>?> GetMyOrdersAsync(string slug, string supabaseUserId);
+    Task<IReadOnlyList<StoreQuoteSummaryDto>?> GetMyQuotesAsync(string slug, string supabaseUserId);
     Task<StoreMeDto?> UpdateMyProfileAsync(string slug, string supabaseUserId, UpdateMyStoreProfileRequest request);
 
     // Dueño
@@ -211,6 +212,37 @@ public class StoreAccountService : IStoreAccountService
             .Select(x => x.Dto)
             .Concat(products.Select(p => new MemberPriceDto(p.Id, PriceListPricing.Resolve(p.Id, p.Price, list))))
             .ToList();
+    }
+
+    /// <summary>
+    /// Mis cotizaciones: las propuestas de este negocio enlazadas a la cuenta por llave (StoreCustomerId). Un borrador
+    /// sale como "received" sin monto ni enlace: el dueño todavía no la respondió y no se muestran números a medio armar.
+    /// Una enviada con la vigencia vencida sale como "Expired" aunque nadie la haya abierto.
+    /// </summary>
+    public async Task<IReadOnlyList<StoreQuoteSummaryDto>?> GetMyQuotesAsync(string slug, string supabaseUserId)
+    {
+        var (affiliate, _) = await StoreAsync(slug);
+        if (affiliate is null) return null;
+        var accountId = await _db.StoreCustomers.AsNoTracking()
+            .Where(c => c.AffiliateId == affiliate.Id && c.SupabaseUserId == supabaseUserId)
+            .Select(c => (Guid?)c.Id).FirstOrDefaultAsync();
+        if (accountId is null) return Array.Empty<StoreQuoteSummaryDto>();
+
+        var now = DateTime.UtcNow;
+        var rows = await _db.Proposals.AsNoTracking()
+            .Where(p => p.AffiliateId == affiliate.Id && p.StoreCustomerId == accountId)
+            .OrderByDescending(p => p.CreatedAt).Take(50)
+            .Select(p => new { p.Id, p.Title, p.Status, p.Amount, p.Currency, p.CreatedAt, p.SentAt, p.ExpiresAt, p.Token, Lines = p.Items.Count })
+            .ToListAsync();
+        return rows.Select(p =>
+        {
+            var draft = p.Status == "Draft";
+            var status = draft ? "received"
+                : p.Status == "Sent" && p.ExpiresAt is { } exp && exp < now ? "Expired"
+                : p.Status;
+            return new StoreQuoteSummaryDto(p.Id, p.Title, status, draft ? null : p.Amount, p.Currency, p.Lines,
+                p.CreatedAt, p.SentAt, p.ExpiresAt, draft ? null : p.Token);
+        }).ToList();
     }
 
     public async Task<IReadOnlyList<StoreOrderSummaryDto>?> GetMyOrdersAsync(string slug, string supabaseUserId)

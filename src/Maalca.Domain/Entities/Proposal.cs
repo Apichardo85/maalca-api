@@ -64,6 +64,12 @@ public class Proposal : AuditableEntity
     /// es el monto plano de siempre.</summary>
     public decimal? Subtotal { get; set; }
     public decimal? Tax { get; set; }
+    /// <summary>Persona de contacto, aparte de la empresa (CustomerName). El correo saluda con ContactName ?? CustomerName.</summary>
+    public string? ContactName { get; set; }
+    /// <summary>Nombre del impuesto en el documento ("ITBIS", "Sales tax"…). Null en propuestas viejas: el documento dice "Impuesto".</summary>
+    public string? TaxLabel { get; set; }
+    /// <summary>Condiciones de esta propuesta (pago, entrega, validez). Texto plano, nunca HTML.</summary>
+    public string? Terms { get; set; }
 
     public Affiliate? Affiliate { get; set; }
     public Customer? Customer { get; set; }

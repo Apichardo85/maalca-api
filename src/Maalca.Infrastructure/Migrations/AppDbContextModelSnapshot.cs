@@ -301,6 +301,13 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<string>("ProcessSteps")
                         .HasColumnType("text");
 
+                    b.Property<string>("ProposalDefaultTerms")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int?>("ProposalDefaultValidityDays")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("Published")
                         .HasColumnType("boolean");
 
@@ -5425,6 +5432,10 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<string>("AttachmentUrl")
                         .HasColumnType("text");
 
+                    b.Property<string>("ContactName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -5485,6 +5496,14 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<decimal?>("Tax")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("TaxLabel")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("Terms")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
 
                     b.Property<string>("Title")
                         .IsRequired()
