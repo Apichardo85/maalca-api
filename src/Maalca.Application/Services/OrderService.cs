@@ -1,4 +1,5 @@
 using Maalca.Application.Common;
+using Maalca.Application.Inventory;
 using Maalca.Application.Common.DTOs;
 using Maalca.Application.Common.Interfaces;
 using Maalca.Application.Common.Payments;
@@ -526,14 +527,10 @@ public class OrderService : IOrderService
         };
         _db.Invoices.Add(invoice);
 
-        // Baja el inventario con el mismo mecanismo que una venta normal (el Order no se guarda: solo lleva los items).
-        var stockOrder = new Order
-        {
-            Id = invoice.Id,
-            AffiliateId = affiliate.Id,
-            ItemsJson = JsonArrayField.Serialize(request.Items),
-        };
-        await DecrementStockAsync(stockOrder);
+        // Baja el inventario con el mismo mecanismo que una venta normal. El movimiento queda con la llave de la
+        // factura (antes se armaba un Order falso con Id = Invoice.Id y la nota decía "Pedido").
+        await DecrementStockAsync(affiliate.Id, JsonArrayField.Serialize(request.Items),
+            StockSource.PosInvoice(invoice.Id), $"Factura #{invoice.Id.ToString()[..8]}");
         await _db.SaveChangesAsync();
 
         // Mismo formato de respuesta que una venta normal, para el recibo del POS (Pending = aún sin cobrar).
@@ -1025,9 +1022,12 @@ public class OrderService : IOrderService
     /// stock por diseño, así que sus items simplemente no matchean y no pasa nada. Nunca deja
     /// Quantity negativo (clamp a 0) para no mostrar stock "negativo" en la UI.
     /// </summary>
-    private async Task DecrementStockAsync(Order order)
+    private Task DecrementStockAsync(Order order) =>
+        DecrementStockAsync(order.AffiliateId, order.ItemsJson, StockSource.Sale(order.Id), $"Pedido #{order.Id.ToString()[..8]}");
+
+    private async Task DecrementStockAsync(Guid affiliateId, string itemsJson, StockSource source, string label)
     {
-        var items = JsonArrayField.Parse<OrderItemDto>(order.ItemsJson);
+        var items = JsonArrayField.Parse<OrderItemDto>(itemsJson);
         if (items.Count == 0) return;
 
         var itemIds = items
@@ -1040,7 +1040,7 @@ public class OrderService : IOrderService
 
         // Camino directo (Retail): el Catálogo ES InventoryItem, misma fila/Id (task #175).
         var inventoryItems = await _db.InventoryItems
-            .Where(inv => inv.AffiliateId == order.AffiliateId && itemIds.Contains(inv.Id))
+            .Where(inv => inv.AffiliateId == affiliateId && itemIds.Contains(inv.Id))
             .ToListAsync();
 
         foreach (var item in items)
@@ -1049,14 +1049,7 @@ public class OrderService : IOrderService
             var inv = inventoryItems.FirstOrDefault(i => i.Id == itemId);
             if (inv is null) continue;
 
-            inv.Quantity = Math.Max(0, inv.Quantity - item.Qty);
-            _db.InventoryMovements.Add(new InventoryMovement
-            {
-                InventoryItemId = inv.Id,
-                Type = "out",
-                Quantity = item.Qty,
-                Notes = $"Venta — Pedido #{order.Id.ToString()[..8]}",
-            });
+            StockLedger.Issue(_db, inv, item.Qty, source, $"Venta — {label}");
         }
 
         // Camino de receta (Restaurante): itemId es un Product (plato), no un InventoryItem
@@ -1071,7 +1064,7 @@ public class OrderService : IOrderService
 
         var ingredientIds = recipeLines.Select(pi => pi.InventoryItemId).Distinct().ToList();
         var ingredientItems = await _db.InventoryItems
-            .Where(inv => inv.AffiliateId == order.AffiliateId && ingredientIds.Contains(inv.Id))
+            .Where(inv => inv.AffiliateId == affiliateId && ingredientIds.Contains(inv.Id))
             .ToListAsync();
 
         foreach (var item in items)
@@ -1087,14 +1080,7 @@ public class OrderService : IOrderService
                 var consumed = line.Quantity * item.Qty;
                 if (consumed <= 0) continue;
 
-                inv.Quantity = Math.Max(0, inv.Quantity - consumed);
-                _db.InventoryMovements.Add(new InventoryMovement
-                {
-                    InventoryItemId = inv.Id,
-                    Type = "out",
-                    Quantity = consumed,
-                    Notes = $"Venta (receta) — Pedido #{order.Id.ToString()[..8]}",
-                });
+                StockLedger.Issue(_db, inv, consumed, source, $"Venta (receta) — {label}");
             }
         }
     }

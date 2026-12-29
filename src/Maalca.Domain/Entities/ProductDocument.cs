@@ -21,6 +21,8 @@ public class ProductDocument : BaseEntity
     public bool IsPublic { get; set; } = true;
     public int SortOrder { get; set; }
     public bool IsDemo { get; set; }
+    /// <summary>0 sin aviso, 1 avisado por vencer, 2 avisado vencido. Lo sube el aviso diario de vencimientos.</summary>
+    public short AlertStage { get; set; }
 
     public InventoryItem? InventoryItem { get; set; }
 }

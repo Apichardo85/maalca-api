@@ -1,3 +1,4 @@
+using Maalca.Application.Inventory;
 using Maalca.Application.Common;
 using Maalca.Application.Common.DTOs;
 using Maalca.Application.Common.Interfaces;
@@ -998,17 +999,13 @@ public class InventoryService : IInventoryService
         if (item == null || item.AffiliateId != affiliateId)
             throw new InvalidOperationException("Inventory item not found");
 
-        movement.Id = Guid.NewGuid();
-        movement.CreatedAt = DateTime.UtcNow;
-
-        if (movement.Type == "in")
-            item.Quantity += movement.Quantity;
-        else
-            item.Quantity = Math.Max(0, item.Quantity - movement.Quantity);
-
-        _context.InventoryMovements.Add(movement);
+        // Movimiento manual del dueño: pasa por StockLedger como todos (negocio, motivo "adjustment" y la misma regla
+        // de siempre: entrada suma, salida resta sin bajar de 0). Lo que vino del cliente solo aporta tipo, cantidad y nota.
+        var created = movement.Type == "in"
+            ? StockLedger.Receive(_context, item, movement.Quantity, StockSource.Adjustment(), movement.Notes)
+            : StockLedger.Issue(_context, item, movement.Quantity, StockSource.Adjustment(), movement.Notes);
         await _context.SaveChangesAsync();
-        return movement;
+        return created;
     }
 
     // Tarea: historial de movimientos — antes se guardaban pero no había forma de volver a verlos.

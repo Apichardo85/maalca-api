@@ -1,3 +1,4 @@
+using Maalca.Application.Inventory;
 using Maalca.Application.Common.DTOs;
 using Maalca.Application.Common.Interfaces;
 using Maalca.Domain.Entities;
@@ -368,20 +369,13 @@ public class CommunityService : ICommunityService
             if (requested <= 0) continue;
             var deducted = Math.Min(item.Quantity, requested);
             var shortage = requested > item.Quantity;
-            item.Quantity -= deducted;
             item.UpdatedAt = now;
 
-            _db.InventoryMovements.Add(new InventoryMovement
-            {
-                Id = Guid.NewGuid(),
-                InventoryItemId = item.Id,
-                Type = "out",
-                Quantity = deducted,
-                Notes = shortage
+            StockLedger.Issue(_db, item, requested, StockSource.Community(serving.Id),
+                shortage
                     ? $"Servido — {combo.Name} x{quantity} (faltaron {requested - deducted} {item.Unit})"
                     : $"Servido — {combo.Name} x{quantity}",
-                CreatedAt = now,
-            });
+                StockShortage.DeductAvailable, now);
             result.Add(new InventoryConsumptionDto(item.Id, item.Name, item.Unit, requested, item.Quantity, shortage));
         }
 

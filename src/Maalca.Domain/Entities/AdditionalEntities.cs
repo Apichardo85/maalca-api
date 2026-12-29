@@ -156,6 +156,14 @@ public class InventoryItem : AuditableEntity
     /// null = sin especificaciones. Ver RetailAttributes.</summary>
     public string? Specs { get; set; }
 
+    // ── Inventario por unidad (2026-12-29) ─────────────────────────────────────
+    /// <summary>none (solo cantidad, como siempre) | lot | serial. Ver InventoryTrackingModes y StockLedger.</summary>
+    public string TrackingMode { get; set; } = InventoryTrackingModes.None;
+    /// <summary>Días antes del vencimiento para avisar. Null = el del negocio (Affiliate.InventoryExpiryAlertDays).</summary>
+    public int? ExpiryAlertDays { get; set; }
+    /// <summary>Días antes del vencimiento en que el lote deja de venderse. Null = el del negocio.</summary>
+    public int? RemovalDays { get; set; }
+
     public Affiliate? Affiliate { get; set; }
     public ICollection<InventoryMovement> Movements { get; set; } = new List<InventoryMovement>();
     public ICollection<ProductDocument> Documents { get; set; } = new List<ProductDocument>();
@@ -168,7 +176,26 @@ public class InventoryMovement : BaseEntity
     public decimal Quantity { get; set; }
     public string? Notes { get; set; }
 
+    // ── Inventario por unidad (2026-12-29) ─────────────────────────────────────
+    // Todo movimiento nuevo sale de StockLedger con su negocio, su motivo y, como mucho, UNA llave de origen
+    // (check ck_inventory_movements_one_source). Los anteriores quedan con estas columnas nulas, salvo AffiliateId,
+    // que la migración llena desde el producto.
+    public Guid? AffiliateId { get; set; }
+    /// <summary>Ver InventoryMovementReasons.</summary>
+    public string? Reason { get; set; }
+    public Guid? InventoryLotId { get; set; }
+    public Guid? AssetId { get; set; }
+    public Guid? OrderId { get; set; }
+    public Guid? InvoiceId { get; set; }
+    public Guid? DeliveryId { get; set; }
+    public Guid? ComboServingId { get; set; }
+    public Guid? ReceiptLineId { get; set; }
+    /// <summary>Movimiento que este deshace (devolución al cancelar).</summary>
+    public Guid? ReversesMovementId { get; set; }
+
     public InventoryItem? InventoryItem { get; set; }
+    public InventoryLot? InventoryLot { get; set; }
+    public Asset? Asset { get; set; }
 }
 
 /// <summary>

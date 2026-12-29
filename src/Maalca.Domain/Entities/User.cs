@@ -273,6 +273,13 @@ public class Affiliate : BaseEntity
     public ICollection<Appointment> Appointments { get; set; } = new List<Appointment>();
     public ICollection<Service> Services { get; set; } = new List<Service>();
     public ICollection<InventoryItem> InventoryItems { get; set; } = new List<InventoryItem>();
+
+    // ── Inventario por unidad (2026-12-29): valores del negocio; cada producto puede cambiarlos ──
+    /// <summary>Días antes del vencimiento de un lote para avisar al dueño.</summary>
+    public int InventoryExpiryAlertDays { get; set; } = 60;
+    /// <summary>Días antes del vencimiento en que un lote deja de venderse.</summary>
+    public int InventoryRemovalDays { get; set; } = 0;
+
     public ICollection<QueueEntry> QueueEntries { get; set; } = new List<QueueEntry>();
     public ICollection<TeamMember> TeamMembers { get; set; } = new List<TeamMember>();
     public ICollection<Product> Products { get; set; } = new List<Product>();

@@ -1,3 +1,4 @@
+using Maalca.Application.Inventory;
 using Maalca.Application.Common;
 using Maalca.Application.Common.DTOs;
 using Maalca.Application.Common.Interfaces;
@@ -626,14 +627,7 @@ public partial class RouteService : IRouteService
             // TrackStock apagado = el dueño no lleva stock de ese item (agua a granel, por ejemplo).
             if (inv is null || !inv.TrackStock) continue;
 
-            inv.Quantity = Math.Max(0, inv.Quantity - line.Quantity);
-            _db.InventoryMovements.Add(new InventoryMovement
-            {
-                InventoryItemId = inv.Id,
-                Type = "out",
-                Quantity = line.Quantity,
-                Notes = $"Entrega en ruta: {routeName}",
-            });
+            StockLedger.Issue(_db, inv, line.Quantity, StockSource.RouteDelivery(delivery.Id), $"Entrega en ruta: {routeName}");
         }
     }
 

@@ -18,6 +18,11 @@ public class AppDbContext : DbContext
     public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
     public DbSet<ProductDocument> ProductDocuments => Set<ProductDocument>();
     public DbSet<InventoryMovement> InventoryMovements => Set<InventoryMovement>();
+    public DbSet<Supplier> Suppliers => Set<Supplier>();
+    public DbSet<InventoryReceipt> InventoryReceipts => Set<InventoryReceipt>();
+    public DbSet<InventoryReceiptLine> InventoryReceiptLines => Set<InventoryReceiptLine>();
+    public DbSet<InventoryLot> InventoryLots => Set<InventoryLot>();
+    public DbSet<Asset> Assets => Set<Asset>();
     public DbSet<ProductIngredient> ProductIngredients => Set<ProductIngredient>();
     public DbSet<Recipe> Recipes => Set<Recipe>();
     public DbSet<RecipeIngredient> RecipeIngredients => Set<RecipeIngredient>();
@@ -776,6 +781,9 @@ public class AppDbContext : DbContext
             entity.Property(a => a.BillingExemptReason).HasConversion<string>().HasMaxLength(20);
             entity.Property(a => a.BillingExemptNote).HasMaxLength(300);
             entity.Ignore(a => a.IsBillingExempt);
+            // Inventario por unidad: valores del negocio (los espacios existentes toman estos por defecto).
+            entity.Property(a => a.InventoryExpiryAlertDays).HasDefaultValue(60).HasSentinel(-1);
+            entity.Property(a => a.InventoryRemovalDays).HasDefaultValue(0);
         });
 
         modelBuilder.Entity<Affiliate>()
@@ -1640,6 +1648,8 @@ public class AppDbContext : DbContext
                   .HasForeignKey(e => e.AffiliateId)
                   .OnDelete(DeleteBehavior.Cascade);
             entity.Property(e => e.PriceOnRequest).HasDefaultValue(false);
+            entity.Property(e => e.TrackingMode).HasMaxLength(10).IsRequired().HasDefaultValue(InventoryTrackingModes.None);
+            entity.ToTable(t => t.HasCheckConstraint("CK_InventoryItem_TrackingMode", "\"TrackingMode\" IN ('none', 'lot', 'serial')"));
         });
 
         modelBuilder.Entity<ProductDocument>(entity =>
@@ -1653,6 +1663,7 @@ public class AppDbContext : DbContext
             entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(e => new { e.AffiliateId, e.InventoryItemId });
             entity.HasIndex(e => new { e.AffiliateId, e.ExpiresAt });
+            entity.Property(e => e.AlertStage).HasDefaultValue((short)0);
         });
 
         // InventoryMovement
@@ -1660,10 +1671,96 @@ public class AppDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Quantity).HasPrecision(18, 3);
+            entity.Property(e => e.Reason).HasMaxLength(20);
             entity.HasOne(e => e.InventoryItem)
                   .WithMany(i => i.Movements)
                   .HasForeignKey(e => e.InventoryItemId)
                   .OnDelete(DeleteBehavior.Cascade);
+            // Inventario por unidad: llaves de origen explícitas (nunca SourceType + SourceId). SetNull: borrar el origen
+            // no debe tumbar el historial de existencia. A lo sumo una llave de origen por movimiento.
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.InventoryLot).WithMany().HasForeignKey(e => e.InventoryLotId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.Asset).WithMany().HasForeignKey(e => e.AssetId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<Order>().WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<Invoice>().WithMany().HasForeignKey(e => e.InvoiceId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<Delivery>().WithMany().HasForeignKey(e => e.DeliveryId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<ComboServing>().WithMany().HasForeignKey(e => e.ComboServingId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<InventoryReceiptLine>().WithMany().HasForeignKey(e => e.ReceiptLineId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<InventoryMovement>().WithMany().HasForeignKey(e => e.ReversesMovementId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => new { e.AffiliateId, e.CreatedAt });
+            entity.ToTable(t => t.HasCheckConstraint("CK_InventoryMovement_OneSource",
+                "num_nonnulls(\"OrderId\", \"InvoiceId\", \"DeliveryId\", \"ComboServingId\", \"ReceiptLineId\") <= 1"));
+        });
+
+        modelBuilder.Entity<Supplier>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.Rnc).HasMaxLength(20);
+            entity.Property(e => e.Phone).HasMaxLength(40);
+            entity.Property(e => e.Email).HasMaxLength(200);
+            entity.Property(e => e.Notes).HasMaxLength(1000);
+            entity.HasOne(e => e.Affiliate).WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.AffiliateId, e.Name });
+        });
+
+        modelBuilder.Entity<InventoryReceipt>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Reference).HasMaxLength(100);
+            entity.Property(e => e.Notes).HasMaxLength(1000);
+            entity.Property(e => e.Status).HasMaxLength(10).IsRequired();
+            entity.HasOne(e => e.Affiliate).WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Supplier).WithMany().HasForeignKey(e => e.SupplierId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => new { e.AffiliateId, e.ReceivedAt });
+            entity.ToTable(t => t.HasCheckConstraint("CK_InventoryReceipt_Status", "\"Status\" IN ('posted', 'voided')"));
+        });
+
+        modelBuilder.Entity<InventoryReceiptLine>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Quantity).HasPrecision(18, 3);
+            entity.Property(e => e.UnitCost).HasPrecision(18, 4);
+            entity.HasOne(e => e.Receipt).WithMany(r => r.Lines).HasForeignKey(e => e.ReceiptId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.InventoryItem).WithMany().HasForeignKey(e => e.InventoryItemId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.InventoryLot).WithMany().HasForeignKey(e => e.InventoryLotId).OnDelete(DeleteBehavior.Restrict);
+            entity.ToTable(t => t.HasCheckConstraint("CK_InventoryReceiptLine_Quantity", "\"Quantity\" > 0"));
+        });
+
+        modelBuilder.Entity<InventoryLot>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.LotNumber).HasMaxLength(60).IsRequired();
+            entity.Property(e => e.QuantityOnHand).HasPrecision(18, 3);
+            entity.Property(e => e.Status).HasMaxLength(12).IsRequired();
+            entity.Property(e => e.AlertStage).HasDefaultValue((short)0);
+            entity.Property(e => e.Notes).HasMaxLength(1000);
+            entity.HasOne(e => e.Affiliate).WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            // Restrict: un producto con lotes no se borra (se archiva), para no perder la trazabilidad.
+            entity.HasOne(e => e.InventoryItem).WithMany().HasForeignKey(e => e.InventoryItemId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => new { e.InventoryItemId, e.LotNumber }).IsUnique();
+            entity.HasIndex(e => new { e.AffiliateId, e.ExpiresAt });
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_InventoryLot_QuantityOnHand", "\"QuantityOnHand\" >= 0");
+                t.HasCheckConstraint("CK_InventoryLot_Status", "\"Status\" IN ('available', 'quarantine', 'recalled')");
+            });
+        });
+
+        modelBuilder.Entity<Asset>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.SerialNumber).HasMaxLength(80).IsRequired();
+            entity.Property(e => e.Status).HasMaxLength(12).IsRequired();
+            entity.Property(e => e.Notes).HasMaxLength(1000);
+            entity.HasOne(e => e.Affiliate).WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.InventoryItem).WithMany().HasForeignKey(e => e.InventoryItemId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.ReceiptLine).WithMany().HasForeignKey(e => e.ReceiptLineId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.Order).WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => new { e.InventoryItemId, e.SerialNumber }).IsUnique();
+            entity.HasIndex(e => new { e.AffiliateId, e.Status });
+            entity.ToTable(t => t.HasCheckConstraint("CK_Asset_Status",
+                "\"Status\" IN ('in_stock', 'allocated', 'sold', 'returned', 'retired')"));
         });
 
         // ── MaalCa Comunidad (Fase 1): Recipe / RecipeIngredient / Combo / ComboServing ──
