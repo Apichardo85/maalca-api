@@ -89,6 +89,18 @@ public static class InventoryUnitEndpoints
         app.MapPost($"{b}/orders/{{orderId:guid}}/return-stock", (HttpContext ctx, InventoryUnitService svc, Guid id, Guid orderId) =>
             Write(ctx, id, async () => await svc.ReturnOrderStockAsync(id, orderId) is int n ? Results.Ok(new { returnedMovements = n }) : Results.NotFound()));
 
+        // Carga de existencia por CSV (lote, vencimiento, serie): Preview=true valida sin escribir; false crea UNA recepción.
+        app.MapPost($"{b}/inventory-receipts/import", (HttpContext ctx, AppDbContext db, ReceiptCsvImport import, Guid id, ImportReceiptCsvRequest body) =>
+            Write(ctx, id, async () =>
+            {
+                var affiliate = await db.Affiliates.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id);
+                if (affiliate is null) return Results.NotFound();
+                if (!(await ModuleAccess.GetActiveModulesAsync(db, affiliate)).Contains("inventory"))
+                    return Invalid("Los lotes y las series vienen con el módulo Inventario, que este espacio no tiene activo.");
+                if (body.CsvContent is null || body.CsvContent.Length > 2_000_000) return Invalid("El archivo está vacío o pasa de 2 MB.");
+                return Found(await import.RunAsync(id, body, Actor(ctx)));
+            }));
+
         // ── Ajustes del negocio ──
         app.MapGet($"{b}/inventory-settings", async (HttpContext ctx, InventoryUnitService svc, Guid id) =>
             !Owner(ctx, id) ? Results.Forbid() : Found(await svc.GetSettingsAsync(id)));

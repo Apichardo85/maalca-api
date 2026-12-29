@@ -204,14 +204,17 @@ public class OnboardingService : IOnboardingService
                 break;
 
             case BusinessType.Retail:
-                AddDemoInventoryItems(affiliateId, [
+            {
+                var demoItems = AddDemoInventoryItems(affiliateId, [
                     ("Producto Destacado A", "Descripción de tu producto principal", "Destacados", 29.99m),
                     ("Producto B",           "Descripción corta",                     "Categoría 1", 19.99m),
                     ("Producto C",           "Descripción corta",                     "Categoría 1", 24.99m),
                     ("Producto D",           "Descripción corta",                     "Categoría 2", 14.99m),
                     ("Producto E",           "Descripción corta",                     "Categoría 2",  9.99m),
                 ]);
+                AddDemoLots(affiliateId, demoItems[1], timezone);
                 break;
+            }
 
             case BusinessType.Dealer:
                 AddDemoVehicles(affiliateId, currency);
@@ -396,13 +399,14 @@ public class OnboardingService : IOnboardingService
         }
     }
 
-    private void AddDemoInventoryItems(Guid affiliateId,
+    private List<InventoryItem> AddDemoInventoryItems(Guid affiliateId,
         (string Name, string Desc, string Category, decimal Price)[] items)
     {
+        var added = new List<InventoryItem>();
         for (var i = 0; i < items.Length; i++)
         {
             var (name, desc, category, price) = items[i];
-            _db.InventoryItems.Add(new InventoryItem
+            var item = new InventoryItem
             {
                 AffiliateId = affiliateId,
                 Name = name,
@@ -416,7 +420,40 @@ public class OnboardingService : IOnboardingService
                 SortOrder = i,
                 // Ficha técnica de ejemplo en el destacado, para que el dueño vea dónde va (presentación, material...).
                 Specs = i == 0 ? DemoSpecs : null,
-            });
+            };
+            _db.InventoryItems.Add(item);
+            added.Add(item);
+        }
+        return added;
+    }
+
+    // Lotes de ejemplo: un producto llevado por lote, con un proveedor y una recepción de dos lotes (uno entra en el
+    // aviso de 60 días y otro vence lejos), para que la pantalla de lotes y "por vencer" no nazca vacía. Todo IsDemo:
+    // el aviso diario no lo toma y borrar el producto demo se lo lleva entero.
+    private void AddDemoLots(Guid affiliateId, InventoryItem item, string? timezone)
+    {
+        var today = Maalca.Application.Inventory.StockLedger.Today(timezone);
+        item.TrackingMode = InventoryTrackingModes.Lot;
+        var supplier = new Supplier { AffiliateId = affiliateId, Name = "Proveedor de ejemplo", Notes = "Datos de ejemplo: edítalo o bórralo.", IsDemo = true };
+        var receipt = new InventoryReceipt
+        {
+            AffiliateId = affiliateId, SupplierId = supplier.Id, Reference = "DEMO-001", IsDemo = true,
+            Notes = "Recepción de ejemplo con dos lotes.",
+        };
+        _db.Suppliers.Add(supplier);
+        _db.InventoryReceipts.Add(receipt);
+        foreach (var (number, days, qty) in new[] { ("DEMO-A", 45, 12m), ("DEMO-B", 240, 24m) })
+        {
+            var lot = new InventoryLot
+            {
+                AffiliateId = affiliateId, InventoryItemId = item.Id, LotNumber = number, ExpiresAt = today.AddDays(days),
+                ManufacturedAt = today.AddDays(-30), IsDemo = true,
+            };
+            var line = new InventoryReceiptLine { ReceiptId = receipt.Id, InventoryItemId = item.Id, InventoryLotId = lot.Id, Quantity = qty, UnitCost = Math.Round(item.UnitPrice * 0.55m, 2) };
+            _db.InventoryLots.Add(lot);
+            _db.InventoryReceiptLines.Add(line);
+            Maalca.Application.Inventory.StockLedger.ReceiveIntoLot(_db, item, lot, qty,
+                Maalca.Application.Inventory.StockSource.Receipt(line.Id), "Recepción DEMO-001 (ejemplo)");
         }
     }
 

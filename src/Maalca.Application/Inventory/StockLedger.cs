@@ -350,12 +350,15 @@ public static class StockLedger
     public static bool IsExpired(InventoryLot lot, DateOnly today) => lot.ExpiresAt is DateOnly expires && today > expires;
 
     /// <summary>La fecha de hoy en la zona del negocio (America/New_York si no tiene; UTC si no se reconoce).</summary>
-    public static DateOnly Today(string? timezone, DateTime? utcNow = null)
+    public static DateOnly Today(string? timezone, DateTime? utcNow = null) => DateOnly.FromDateTime(LocalNow(timezone, utcNow));
+
+    /// <summary>Hora local del negocio (America/New_York si no tiene zona; UTC si la zona no existe en el servidor).</summary>
+    public static DateTime LocalNow(string? timezone, DateTime? utcNow = null)
     {
         TimeZoneInfo tz;
         try { tz = TimeZoneInfo.FindSystemTimeZoneById(string.IsNullOrWhiteSpace(timezone) ? "America/New_York" : timezone); }
         catch (Exception) { tz = TimeZoneInfo.Utc; }
-        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utcNow ?? DateTime.UtcNow, tz));
+        return TimeZoneInfo.ConvertTimeFromUtc(utcNow ?? DateTime.UtcNow, tz);
     }
 
     // ── Internos ─────────────────────────────────────────────────────────────

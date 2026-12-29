@@ -76,6 +76,10 @@ builder.Services.AddScoped<ICausaService, CausaService>();
 builder.Services.AddScoped<IOwnerNotificationService, OwnerNotificationService>();
 builder.Services.AddScoped<IInventoryService, InventoryService>();
 builder.Services.AddScoped<Maalca.Application.Inventory.InventoryUnitService>();
+// Aviso diario de lotes y documentos por vencer (ver Workers/InventoryExpiryWorker).
+builder.Services.AddScoped<Maalca.Application.Inventory.InventoryExpiryNotifier>();
+builder.Services.AddScoped<Maalca.Application.Inventory.ReceiptCsvImport>();
+builder.Services.AddHostedService<Maalca.Api.Workers.InventoryExpiryWorker>();
 builder.Services.AddScoped<IModifierService, ModifierService>();
 builder.Services.AddScoped<ICommunityService, CommunityService>();
 builder.Services.AddScoped<IQueueService, QueueService>();

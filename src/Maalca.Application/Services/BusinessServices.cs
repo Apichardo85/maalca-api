@@ -989,6 +989,26 @@ public class InventoryService : IInventoryService
             throw new InvalidOperationException(
                 $"No se puede eliminar \"{item.Name}\": está en la receta de {string.Join(", ", usedInDishes)}. Quítalo de esa receta primero.");
 
+        // Producto de ejemplo con lotes o series de ejemplo y sin ventas reales: se borra entero (datos demo).
+        if (item.IsDemo
+            && !await _context.InventoryLots.AnyAsync(l => l.InventoryItemId == id && !l.IsDemo)
+            && !await _context.Assets.AnyAsync(a => a.InventoryItemId == id && !a.IsDemo)
+            && !await _context.InventoryMovements.AnyAsync(m => m.InventoryItemId == id
+                && (m.OrderId != null || m.InvoiceId != null || m.DeliveryId != null || m.ComboServingId != null)))
+        {
+            await using var tx = _context.Database.CurrentTransaction is null ? await _context.Database.BeginTransactionAsync() : null;
+            var receiptIds = await _context.InventoryReceiptLines.Where(l => l.InventoryItemId == id).Select(l => l.ReceiptId).Distinct().ToListAsync();
+            await _context.InventoryMovements.Where(m => m.InventoryItemId == id).ExecuteDeleteAsync();
+            await _context.Assets.Where(a => a.InventoryItemId == id).ExecuteDeleteAsync();
+            await _context.InventoryReceiptLines.Where(l => l.InventoryItemId == id).ExecuteDeleteAsync();
+            await _context.InventoryLots.Where(l => l.InventoryItemId == id).ExecuteDeleteAsync();
+            await _context.InventoryReceipts.Where(r => receiptIds.Contains(r.Id) && r.IsDemo && !r.Lines.Any()).ExecuteDeleteAsync();
+            _context.InventoryItems.Remove(item);
+            await _context.SaveChangesAsync();
+            if (tx is not null) await tx.CommitAsync();
+            return true;
+        }
+
         // Con lotes o unidades por serie no se borra: se archiva, para no perder la trazabilidad (las llaves son Restrict).
         if (await _context.InventoryLots.AnyAsync(l => l.InventoryItemId == id) || await _context.Assets.AnyAsync(a => a.InventoryItemId == id))
         {
