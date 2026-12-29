@@ -36,7 +36,7 @@ public class InventoryExpiryNotifier(
         var docAffiliates = db.ProductDocuments.Where(d => d.ExpiresAt != null && d.AlertStage < 2 && !d.IsDemo).Select(d => d.AffiliateId);
         var candidates = await db.Affiliates.AsNoTracking()
             .Where(a => a.IsActive && (lotAffiliates.Contains(a.Id) || docAffiliates.Contains(a.Id)))
-            .Select(a => new { a.Id, a.Name, a.Slug, a.Timezone, a.InventoryExpiryAlertDays, a.NotificationEmail, a.ContactEmail })
+            .Select(a => new { a.Id, a.Name, a.Slug, a.Timezone, a.Language, a.InventoryExpiryAlertDays, a.NotificationEmail, a.ContactEmail })
             .ToListAsync(ct);
 
         var sent = new List<ExpiryDigest>();
@@ -89,7 +89,7 @@ public class InventoryExpiryNotifier(
             }
             catch (Exception ex) { logger?.LogWarning(ex, "[InventoryExpiry] campana/push falló para {AffiliateId}", a.Id); }
 
-            await EmailAsync(a.Name, a.Slug, string.IsNullOrWhiteSpace(a.NotificationEmail) ? a.ContactEmail : a.NotificationEmail, ordered, ct);
+            await EmailAsync(a.Name, a.Slug, a.Language, string.IsNullOrWhiteSpace(a.NotificationEmail) ? a.ContactEmail : a.NotificationEmail, ordered, ct);
         }
         return sent;
     }
@@ -121,7 +121,7 @@ public class InventoryExpiryNotifier(
         return ($"Inventario: {es}", $"Inventory: {en}");
     }
 
-    private async Task EmailAsync(string businessName, string? slug, string? to, IReadOnlyList<ExpiryAlertLine> lines, CancellationToken ct)
+    private async Task EmailAsync(string businessName, string? slug, string? language, string? to, IReadOnlyList<ExpiryAlertLine> lines, CancellationToken ct)
     {
         var baseUrl = Environment.GetEnvironmentVariable("MAALCA_WEB_URL");
         var secret = Environment.GetEnvironmentVariable("INTERNAL_NOTIFICATIONS_SECRET");
@@ -137,12 +137,12 @@ public class InventoryExpiryNotifier(
                     to,
                     businessName,
                     slug,
+                    language = language == "en" ? "en" : "es",
                     lines = lines.Select(l => new { l.Kind, l.ItemName, l.Name, expiresAt = l.ExpiresAt.ToString("yyyy-MM-dd"), l.DaysToExpiry, l.Expired, l.Quantity }),
                 }),
             };
             request.Headers.Add("X-Internal-Secret", secret);
             var response = await client.SendAsync(request, ct);
-            // El endpoint de la web llega con la fase de pantallas (F4): mientras no exista, solo queda en el log.
             if (!response.IsSuccessStatusCode)
                 logger?.LogInformation("[InventoryExpiry] correo no enviado ({Status})", response.StatusCode);
         }
