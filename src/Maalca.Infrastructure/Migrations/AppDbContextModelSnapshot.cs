@@ -1820,6 +1820,9 @@ namespace Maalca.Infrastructure.Migrations
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)");
 
+                    b.Property<Guid?>("ConnectionId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1884,6 +1887,10 @@ namespace Maalca.Infrastructure.Migrations
                         .HasColumnType("numeric(10,2)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ConnectionId")
+                        .IsUnique()
+                        .HasFilter("\"ConnectionId\" IS NOT NULL");
 
                     b.HasIndex("AffiliateId", "Provider")
                         .IsUnique();
@@ -3646,6 +3653,99 @@ namespace Maalca.Infrastructure.Migrations
                     b.ToTable("ExternalCheckouts");
                 });
 
+            modelBuilder.Entity("Maalca.Domain.Entities.ExternalLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AffiliateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CatalogItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ExternalId")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("ExternalType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("ExternalVersion")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<Guid?>("InvoiceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("LastSyncedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PaymentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AffiliateId");
+
+                    b.HasIndex("CatalogItemId");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("InvoiceId");
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex("PaymentId");
+
+                    b.HasIndex("ConnectionId", "CatalogItemId")
+                        .IsUnique()
+                        .HasFilter("\"CatalogItemId\" IS NOT NULL");
+
+                    b.HasIndex("ConnectionId", "CustomerId")
+                        .IsUnique()
+                        .HasFilter("\"CustomerId\" IS NOT NULL");
+
+                    b.HasIndex("ConnectionId", "InvoiceId")
+                        .IsUnique()
+                        .HasFilter("\"InvoiceId\" IS NOT NULL");
+
+                    b.HasIndex("ConnectionId", "OrderId")
+                        .IsUnique()
+                        .HasFilter("\"OrderId\" IS NOT NULL");
+
+                    b.HasIndex("ConnectionId", "PaymentId")
+                        .IsUnique()
+                        .HasFilter("\"PaymentId\" IS NOT NULL");
+
+                    b.HasIndex("ConnectionId", "ExternalType", "ExternalId")
+                        .IsUnique();
+
+                    b.ToTable("ExternalLinks", t =>
+                        {
+                            t.HasCheckConstraint("CK_ExternalLink_OneSubject", "(num_nonnulls(\"OrderId\", \"CatalogItemId\", \"CustomerId\", \"PaymentId\", \"InvoiceId\") = 1 AND ((\"ExternalType\" = 'Order' AND \"OrderId\" IS NOT NULL) OR (\"ExternalType\" = 'CatalogItem' AND \"CatalogItemId\" IS NOT NULL) OR (\"ExternalType\" = 'Customer' AND \"CustomerId\" IS NOT NULL) OR (\"ExternalType\" = 'Payment' AND \"PaymentId\" IS NOT NULL) OR (\"ExternalType\" = 'Invoice' AND \"InvoiceId\" IS NOT NULL)))");
+                        });
+                });
+
             modelBuilder.Entity("Maalca.Domain.Entities.FiscalProfile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4252,6 +4352,11 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<Guid>("AffiliateId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("Capabilities")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -4295,6 +4400,9 @@ namespace Maalca.Infrastructure.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<Guid?>("ProviderId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -4308,10 +4416,267 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ProviderId");
+
                     b.HasIndex("AffiliateId", "Provider")
                         .IsUnique();
 
+                    b.HasIndex("AffiliateId", "ProviderId")
+                        .IsUnique()
+                        .HasFilter("\"ProviderId\" IS NOT NULL");
+
                     b.ToTable("IntegrationConnections");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.IntegrationEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AffiliateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ExternalEventId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("LockedUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AffiliateId");
+
+                    b.HasIndex("ConnectionId", "ExternalEventId")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "ReceivedAt");
+
+                    b.ToTable("IntegrationEvents");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.IntegrationJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AffiliateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Capability")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("CatalogItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid?>("InvoiceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("LockedUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Operation")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Payload")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("PaymentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("SubjectType")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CatalogItemId");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("InvoiceId");
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex("PaymentId");
+
+                    b.HasIndex("AffiliateId", "Status");
+
+                    b.HasIndex("ConnectionId", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "NextAttemptAt");
+
+                    b.ToTable("IntegrationJobs", t =>
+                        {
+                            t.HasCheckConstraint("CK_IntegrationJob_Subject", "((\"SubjectType\" IS NULL AND num_nonnulls(\"OrderId\", \"CatalogItemId\", \"CustomerId\", \"PaymentId\", \"InvoiceId\") = 0) OR (num_nonnulls(\"OrderId\", \"CatalogItemId\", \"CustomerId\", \"PaymentId\", \"InvoiceId\") = 1 AND ((\"SubjectType\" = 'Order' AND \"OrderId\" IS NOT NULL) OR (\"SubjectType\" = 'CatalogItem' AND \"CatalogItemId\" IS NOT NULL) OR (\"SubjectType\" = 'Customer' AND \"CustomerId\" IS NOT NULL) OR (\"SubjectType\" = 'Payment' AND \"PaymentId\" IS NOT NULL) OR (\"SubjectType\" = 'Invoice' AND \"InvoiceId\" IS NOT NULL))))");
+                        });
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.IntegrationProvider", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("AuthKind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("Capabilities")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Key")
+                        .IsUnique();
+
+                    b.ToTable("IntegrationProviders");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("6f0a1c2e-0001-4c1e-9a10-000000000001"),
+                            AuthKind = "MerchantToken",
+                            Capabilities = 1,
+                            Category = "Pos",
+                            CreatedAt = new DateTime(2026, 12, 29, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            Key = "clover",
+                            Name = "Clover",
+                            SortOrder = 10
+                        },
+                        new
+                        {
+                            Id = new Guid("6f0a1c2e-0002-4c1e-9a10-000000000002"),
+                            AuthKind = "ApiKey",
+                            Capabilities = 64,
+                            Category = "Shipping",
+                            CreatedAt = new DateTime(2026, 12, 29, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            Key = "unitedbridge",
+                            Name = "United Bridge",
+                            SortOrder = 40
+                        },
+                        new
+                        {
+                            Id = new Guid("6f0a1c2e-0003-4c1e-9a10-000000000003"),
+                            AuthKind = "OAuth",
+                            Capabilities = 512,
+                            Category = "Social",
+                            CreatedAt = new DateTime(2026, 12, 29, 0, 0, 0, 0, DateTimeKind.Utc),
+                            IsActive = true,
+                            Key = "facebook",
+                            Name = "Facebook",
+                            SortOrder = 70
+                        });
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.InventoryItem", b =>
@@ -9272,6 +9637,44 @@ namespace Maalca.Infrastructure.Migrations
                     b.ToTable("SupportTicketMessages");
                 });
 
+            modelBuilder.Entity("Maalca.Domain.Entities.SyncPolicy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AffiliateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Entity")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AffiliateId");
+
+                    b.HasIndex("ConnectionId", "Entity")
+                        .IsUnique();
+
+                    b.ToTable("SyncPolicies");
+                });
+
             modelBuilder.Entity("Maalca.Domain.Entities.TableReservation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -11492,6 +11895,13 @@ namespace Maalca.Infrastructure.Migrations
                         .HasForeignKey("AffiliateId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.IntegrationConnection", "Connection")
+                        .WithMany()
+                        .HasForeignKey("ConnectionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Connection");
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.Causa", b =>
@@ -11973,6 +12383,48 @@ namespace Maalca.Infrastructure.Migrations
                     b.Navigation("Affiliate");
                 });
 
+            modelBuilder.Entity("Maalca.Domain.Entities.ExternalLink", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", null)
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.InventoryItem", null)
+                        .WithMany()
+                        .HasForeignKey("CatalogItemId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Maalca.Domain.Entities.IntegrationConnection", "Connection")
+                        .WithMany()
+                        .HasForeignKey("ConnectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Maalca.Domain.Entities.Invoice", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Maalca.Domain.Entities.Order", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Maalca.Domain.Entities.Payment", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Connection");
+                });
+
             modelBuilder.Entity("Maalca.Domain.Entities.FiscalProfile", b =>
                 {
                     b.HasOne("Maalca.Domain.Entities.Affiliate", null)
@@ -12118,6 +12570,72 @@ namespace Maalca.Infrastructure.Migrations
                         .HasForeignKey("AffiliateId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.IntegrationProvider", "ProviderRef")
+                        .WithMany()
+                        .HasForeignKey("ProviderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ProviderRef");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.IntegrationEvent", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", null)
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.IntegrationConnection", "Connection")
+                        .WithMany()
+                        .HasForeignKey("ConnectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Connection");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.IntegrationJob", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", null)
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.InventoryItem", null)
+                        .WithMany()
+                        .HasForeignKey("CatalogItemId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Maalca.Domain.Entities.IntegrationConnection", "Connection")
+                        .WithMany()
+                        .HasForeignKey("ConnectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Maalca.Domain.Entities.Invoice", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Maalca.Domain.Entities.Order", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Maalca.Domain.Entities.Payment", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Connection");
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.InventoryItem", b =>
@@ -13389,6 +13907,23 @@ namespace Maalca.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Ticket");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.SyncPolicy", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", null)
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.IntegrationConnection", "Connection")
+                        .WithMany()
+                        .HasForeignKey("ConnectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Connection");
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.TableReservation", b =>

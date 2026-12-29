@@ -67,6 +67,7 @@ public class CloverService : ICloverService
             c = new IntegrationConnection { Id = Guid.NewGuid(), AffiliateId = affiliateId, Provider = Provider, Kind = "pos" };
             _db.IntegrationConnections.Add(c);
         }
+        c.ProviderId ??= IntegrationProvider.WellKnown.Clover;
         c.CredentialsEnc = SecretBox.Protect(token, _secret);
         c.CredentialsLast4 = token.Length >= 4 ? token[^4..] : token;
         c.ExternalId = mid;

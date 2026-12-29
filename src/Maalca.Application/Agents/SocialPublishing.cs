@@ -164,6 +164,7 @@ public class SocialConnectService : ISocialConnectService
                 c = new IntegrationConnection { Id = Guid.NewGuid(), AffiliateId = affiliateId, Provider = FacebookProvider.Name, Kind = FacebookProvider.Kind };
                 _db.IntegrationConnections.Add(c);
             }
+            c.ProviderId ??= IntegrationProvider.WellKnown.Facebook;
             c.CredentialsEnc = Protect(new FacebookProvider.Credentials(longToken, null));
             c.CredentialsLast4 = longToken.Length >= 4 ? longToken[^4..] : null;
             c.ExternalId = null;

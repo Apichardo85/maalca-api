@@ -1,4 +1,5 @@
 using Maalca.Domain.Common;
+using Maalca.Domain.Enums;
 
 namespace Maalca.Domain.Entities;
 
@@ -10,7 +11,13 @@ namespace Maalca.Domain.Entities;
 public class IntegrationConnection : AuditableEntity
 {
     public Guid AffiliateId { get; set; }
-    // clover | toast | instagram ... (minúsculas)
+    /// <summary>Proveedor por FK al catálogo. Nulo solo en filas viejas hasta que corre el relleno de F0.</summary>
+    public Guid? ProviderId { get; set; }
+    public IntegrationProvider? ProviderRef { get; set; }
+    /// <summary>Capacidades que el negocio usa de esta conexión (subconjunto de las del proveedor). None = todas.</summary>
+    public IntegrationCapability Capabilities { get; set; } = IntegrationCapability.None;
+    // clover | toast | instagram ... (minúsculas). Legado: se mantiene escrito igual que ProviderRef.Key hasta que
+    // ningún código lo lea; se quita en un despliegue aparte (expandir y contraer).
     public string Provider { get; set; } = "";
     // pos | social | carrier
     public string Kind { get; set; } = "pos";

@@ -44,7 +44,7 @@ public class CarrierService : ICarrierService
 
     public async Task<CarrierAccountDto> GetAccountAsync(Guid affiliateId)
     {
-        var a = await _db.CarrierAccounts.AsNoTracking().FirstOrDefaultAsync(x => x.AffiliateId == affiliateId && x.Provider == Provider);
+        var a = await _db.CarrierAccounts.AsNoTracking().Include(x => x.Connection).FirstOrDefaultAsync(x => x.AffiliateId == affiliateId && x.Provider == Provider);
         return ToDto(a ?? new CarrierAccount { AffiliateId = affiliateId });
     }
 
@@ -69,11 +69,24 @@ public class CarrierService : ICarrierService
             _db.CarrierAccounts.Add(a);
         }
         var key = r.ApiKey?.Trim();
+        var connection = await ConnectionAsync(a, create: !string.IsNullOrEmpty(key));
         if (!string.IsNullOrEmpty(key))
         {
             if (key.Length < 12 || key.Length > 200 || key.Any(char.IsWhiteSpace)) throw new ArgumentException("La API key no parece válida.");
-            a.ApiKeyEnc = SecretBox.Protect(key, _secret);
+            var enc = SecretBox.Protect(key, _secret);
+            // La llave vive en la conexión (capa de integraciones). Se escribe también aquí mientras exista la columna
+            // vieja, para que un despliegue anterior siga funcionando (expandir y contraer).
+            a.ApiKeyEnc = enc;
             a.ApiKeyLast4 = key[^4..];
+            connection!.CredentialsEnc = enc;
+            connection.CredentialsLast4 = key[^4..];
+            connection.Status = "connected";
+            connection.LastError = null;
+        }
+        if (connection is not null)
+        {
+            connection.IsActive = r.IsActive;
+            connection.UpdatedAt = DateTime.UtcNow;
         }
         a.Service = service;
         a.Package = package;
@@ -136,6 +149,37 @@ public class CarrierService : ICarrierService
         return new BuyLabelResultDto(dto, labelUrl ?? "", cost, DecN(root, "account_balance"));
     }
 
+    /// <summary>
+    /// Conexión de la capa de integraciones que guarda la llave de esta cuenta. La crea al guardar una llave nueva; si ya
+    /// existe una conexión de United Bridge para el negocio (por ejemplo, del relleno de F0) la reutiliza y la enlaza.
+    /// </summary>
+    private async Task<IntegrationConnection?> ConnectionAsync(CarrierAccount a, bool create)
+    {
+        if (a.ConnectionId is { } id)
+        {
+            var linked = await _db.IntegrationConnections.FirstOrDefaultAsync(c => c.Id == id);
+            if (linked is not null) return linked;
+        }
+        var c = await _db.IntegrationConnections.FirstOrDefaultAsync(x =>
+            x.AffiliateId == a.AffiliateId && x.ProviderId == IntegrationProvider.WellKnown.UnitedBridge);
+        if (c is null && !create) return null;
+        if (c is null)
+        {
+            c = new IntegrationConnection
+            {
+                Id = Guid.NewGuid(),
+                AffiliateId = a.AffiliateId,
+                ProviderId = IntegrationProvider.WellKnown.UnitedBridge,
+                Provider = Provider,
+                Kind = "carrier",
+                Status = "connected",
+            };
+            _db.IntegrationConnections.Add(c);
+        }
+        a.ConnectionId = c.Id;
+        return c;
+    }
+
     // ── Internos ─────────────────────────────────────────────────────────────
 
     private async Task<(Order? order, CarrierAccount? account, string? key)> LoadAsync(Guid affiliateId, Guid orderId, bool forBuy)
@@ -150,13 +194,15 @@ public class CarrierService : ICarrierService
             string.IsNullOrWhiteSpace(order.ShipToState) || string.IsNullOrWhiteSpace(order.ShipToZip))
             throw new ArgumentException("El pedido no tiene dirección de envío completa.");
 
-        var a = await _db.CarrierAccounts.FirstOrDefaultAsync(x => x.AffiliateId == affiliateId && x.Provider == Provider);
-        if (a is null || !a.IsActive || string.IsNullOrEmpty(a.ApiKeyEnc))
+        var a = await _db.CarrierAccounts.Include(x => x.Connection).FirstOrDefaultAsync(x => x.AffiliateId == affiliateId && x.Provider == Provider);
+        // La llave se lee de la conexión; si la cuenta es de antes de F0 y aún no tiene conexión, de la columna vieja.
+        var keyEnc = a?.Connection?.CredentialsEnc ?? a?.ApiKeyEnc;
+        if (a is null || !a.IsActive || string.IsNullOrEmpty(keyEnc))
             throw new ArgumentException("Falta conectar United Bridge: Envíos → Etiquetas.");
         if (string.IsNullOrWhiteSpace(a.FromAddress1) || string.IsNullOrWhiteSpace(a.FromCity) ||
             string.IsNullOrWhiteSpace(a.FromState) || string.IsNullOrWhiteSpace(a.FromZip) || string.IsNullOrWhiteSpace(a.FromName))
             throw new ArgumentException("Completa la dirección de origen en Envíos → Etiquetas.");
-        var key = SecretBox.Unprotect(a.ApiKeyEnc, _secret);
+        var key = SecretBox.Unprotect(keyEnc, _secret);
         if (string.IsNullOrEmpty(key)) throw new ArgumentException("No se pudo leer la API key guardada. Vuelve a pegarla en Envíos → Etiquetas.");
         return (order, a, key);
     }
@@ -242,7 +288,7 @@ public class CarrierService : ICarrierService
     }
 
     private static CarrierAccountDto ToDto(CarrierAccount a) => new(
-        !string.IsNullOrEmpty(a.ApiKeyEnc), a.ApiKeyLast4, a.Service, a.Package, a.LengthIn, a.WidthIn, a.HeightIn, a.BoxWeightOz,
+        !string.IsNullOrEmpty(a.Connection?.CredentialsEnc ?? a.ApiKeyEnc), a.Connection?.CredentialsLast4 ?? a.ApiKeyLast4, a.Service, a.Package, a.LengthIn, a.WidthIn, a.HeightIn, a.BoxWeightOz,
         a.FromName, a.FromPhone, a.FromAddress1, a.FromAddress2, a.FromCity, a.FromState, a.FromZip, a.IsActive);
 
     private static JsonElement? Walk(JsonElement e, string[] path)

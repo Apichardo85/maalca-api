@@ -111,6 +111,9 @@ public static class ImpactRegistry
         ["ExternalCheckout"] = new(
             R(Rd, "Cambia a dónde va el dinero de las donaciones: solo el admin, con el link confirmado por el cliente.", "Changes where donation money goes: admin only, with the link confirmed by the customer.", Public, Orders),
             F((new[] { "DisplayMode", "ProgressSource" }, R(G, null, null, Public)))),
+        // Integraciones: quién manda en cada entidad (catálogo, inventario...) entre MaalCa y el sistema del negocio.
+        // Cambiarlo puede hacer que un lado sobrescriba al otro en la próxima sincronización.
+        ["SyncPolicy"] = new(R(Y, "Decide si MaalCa o el sistema del negocio (POS, contabilidad) manda en esa entidad: la próxima sincronización puede sobrescribir datos. Confirma con el cliente.", "Decides whether MaalCa or the business system (POS, accounting) wins for that entity: the next sync may overwrite data. Confirm with the customer.", Panel, Pos, Inventory), F()),
         // Embarques: el tarifario es lo que se cobra en la puerta; las zonas deciden desde dónde se aceptan solicitudes.
         ["CargoRate"] = new(R(G, null, null, Public, Panel), F(
             (new[] { "Price", "RegisteredPrice", "Unit", "DestinationZoneId", "IsActive" },

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Maalca.Domain.Entities;
+using Maalca.Domain.Enums;
 
 namespace Maalca.Infrastructure.Data;
 
@@ -131,6 +132,11 @@ public class AppDbContext : DbContext
     public DbSet<ShippingMethod> ShippingMethods => Set<ShippingMethod>();
     public DbSet<CarrierAccount> CarrierAccounts => Set<CarrierAccount>();
     public DbSet<IntegrationConnection> IntegrationConnections => Set<IntegrationConnection>();
+    public DbSet<IntegrationProvider> IntegrationProviders => Set<IntegrationProvider>();
+    public DbSet<ExternalLink> ExternalLinks => Set<ExternalLink>();
+    public DbSet<IntegrationEvent> IntegrationEvents => Set<IntegrationEvent>();
+    public DbSet<IntegrationJob> IntegrationJobs => Set<IntegrationJob>();
+    public DbSet<SyncPolicy> SyncPolicies => Set<SyncPolicy>();
     public DbSet<FiscalProfile> FiscalProfiles => Set<FiscalProfile>();
     public DbSet<FiscalSequence> FiscalSequences => Set<FiscalSequence>();
     public DbSet<ElectronicInvoice> ElectronicInvoices => Set<ElectronicInvoice>();
@@ -363,6 +369,8 @@ public class AppDbContext : DbContext
             entity.Property(e => e.BoxWeightOz).HasPrecision(10, 2);
             entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(e => new { e.AffiliateId, e.Provider }).IsUnique();
+            entity.HasOne(e => e.Connection).WithMany().HasForeignKey(e => e.ConnectionId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => e.ConnectionId).IsUnique().HasFilter("\"ConnectionId\" IS NOT NULL");
         });
 
         modelBuilder.Entity<IntegrationConnection>(entity =>
@@ -376,6 +384,103 @@ public class AppDbContext : DbContext
             entity.Property(e => e.Status).HasMaxLength(20).IsRequired();
             entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(e => new { e.AffiliateId, e.Provider }).IsUnique();
+            // Capa de integraciones (F0): FK al catálogo. Nula solo hasta el relleno; luego (negocio, proveedor) es único.
+            entity.HasOne(e => e.ProviderRef).WithMany().HasForeignKey(e => e.ProviderId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => new { e.AffiliateId, e.ProviderId }).IsUnique().HasFilter("\"ProviderId\" IS NOT NULL");
+            entity.Property(e => e.Capabilities).HasDefaultValue(IntegrationCapability.None);
+        });
+
+        modelBuilder.Entity<IntegrationProvider>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Key).HasMaxLength(30).IsRequired();
+            entity.Property(e => e.Name).HasMaxLength(80).IsRequired();
+            entity.Property(e => e.Category).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(e => e.AuthKind).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.HasIndex(e => e.Key).IsUnique();
+            // Siembra con ids fijos: el código referencia estos proveedores por IntegrationProvider.WellKnown.
+            var seededAt = new DateTime(2026, 12, 29, 0, 0, 0, DateTimeKind.Utc);
+            entity.HasData(
+                new IntegrationProvider { Id = IntegrationProvider.WellKnown.Clover, Key = IntegrationProvider.Keys.Clover, Name = "Clover",
+                    Category = IntegrationCategory.Pos, Capabilities = IntegrationCapability.PosSales, AuthKind = IntegrationAuthKind.MerchantToken,
+                    IsActive = true, SortOrder = 10, CreatedAt = seededAt },
+                new IntegrationProvider { Id = IntegrationProvider.WellKnown.UnitedBridge, Key = IntegrationProvider.Keys.UnitedBridge, Name = "United Bridge",
+                    Category = IntegrationCategory.Shipping, Capabilities = IntegrationCapability.ShippingLabel, AuthKind = IntegrationAuthKind.ApiKey,
+                    IsActive = true, SortOrder = 40, CreatedAt = seededAt },
+                new IntegrationProvider { Id = IntegrationProvider.WellKnown.Facebook, Key = IntegrationProvider.Keys.Facebook, Name = "Facebook",
+                    Category = IntegrationCategory.Social, Capabilities = IntegrationCapability.SocialPublish, AuthKind = IntegrationAuthKind.OAuth,
+                    IsActive = true, SortOrder = 70, CreatedAt = seededAt });
+        });
+
+        modelBuilder.Entity<ExternalLink>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ExternalType).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(e => e.ExternalId).HasMaxLength(120).IsRequired();
+            entity.Property(e => e.ExternalVersion).HasMaxLength(80);
+            entity.HasOne(e => e.Connection).WithMany().HasForeignKey(e => e.ConnectionId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Order>().WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<InventoryItem>().WithMany().HasForeignKey(e => e.CatalogItemId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Customer>().WithMany().HasForeignKey(e => e.CustomerId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Payment>().WithMany().HasForeignKey(e => e.PaymentId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Invoice>().WithMany().HasForeignKey(e => e.InvoiceId).OnDelete(DeleteBehavior.Cascade);
+            // Un id externo apunta a un solo registro local por conexión, y un registro local tiene un solo par por conexión.
+            entity.HasIndex(e => new { e.ConnectionId, e.ExternalType, e.ExternalId }).IsUnique();
+            entity.HasIndex(e => new { e.ConnectionId, e.OrderId }).IsUnique().HasFilter("\"OrderId\" IS NOT NULL");
+            entity.HasIndex(e => new { e.ConnectionId, e.CatalogItemId }).IsUnique().HasFilter("\"CatalogItemId\" IS NOT NULL");
+            entity.HasIndex(e => new { e.ConnectionId, e.CustomerId }).IsUnique().HasFilter("\"CustomerId\" IS NOT NULL");
+            entity.HasIndex(e => new { e.ConnectionId, e.PaymentId }).IsUnique().HasFilter("\"PaymentId\" IS NOT NULL");
+            entity.HasIndex(e => new { e.ConnectionId, e.InvoiceId }).IsUnique().HasFilter("\"InvoiceId\" IS NOT NULL");
+            entity.HasIndex(e => e.AffiliateId);
+            entity.ToTable(t => t.HasCheckConstraint("CK_ExternalLink_OneSubject", IntegrationSubjectCheck.Sql("ExternalType", required: true)));
+        });
+
+        modelBuilder.Entity<IntegrationEvent>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.ExternalEventId).HasMaxLength(200).IsRequired();
+            entity.Property(e => e.EventType).HasMaxLength(100).IsRequired();
+            entity.Property(e => e.Payload).IsRequired();
+            entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(e => e.LastError).HasMaxLength(1000);
+            entity.HasOne(e => e.Connection).WithMany().HasForeignKey(e => e.ConnectionId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.ConnectionId, e.ExternalEventId }).IsUnique();
+            entity.HasIndex(e => new { e.Status, e.ReceivedAt });
+            entity.HasIndex(e => e.AffiliateId);
+        });
+
+        modelBuilder.Entity<IntegrationJob>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Operation).HasMaxLength(60).IsRequired();
+            entity.Property(e => e.IdempotencyKey).HasMaxLength(120).IsRequired();
+            entity.Property(e => e.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(e => e.SubjectType).HasConversion<string>().HasMaxLength(20);
+            entity.Property(e => e.LastError).HasMaxLength(1000);
+            entity.HasOne(e => e.Connection).WithMany().HasForeignKey(e => e.ConnectionId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Order>().WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<InventoryItem>().WithMany().HasForeignKey(e => e.CatalogItemId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Customer>().WithMany().HasForeignKey(e => e.CustomerId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Payment>().WithMany().HasForeignKey(e => e.PaymentId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Invoice>().WithMany().HasForeignKey(e => e.InvoiceId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.ConnectionId, e.IdempotencyKey }).IsUnique();
+            entity.HasIndex(e => new { e.Status, e.NextAttemptAt });
+            entity.HasIndex(e => new { e.AffiliateId, e.Status });
+            entity.ToTable(t => t.HasCheckConstraint("CK_IntegrationJob_Subject", IntegrationSubjectCheck.Sql("SubjectType", required: false)));
+        });
+
+        modelBuilder.Entity<SyncPolicy>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Entity).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(e => e.Mode).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.HasOne(e => e.Connection).WithMany().HasForeignKey(e => e.ConnectionId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.ConnectionId, e.Entity }).IsUnique();
+            entity.HasIndex(e => e.AffiliateId);
         });
 
         // Facturación electrónica (e-CF) — tablas creadas por la migración AddFiscalCore (escrita a mano).

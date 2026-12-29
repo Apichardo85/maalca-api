@@ -11,6 +11,10 @@ public class CarrierAccount : AuditableEntity
 {
     public Guid AffiliateId { get; set; }
     public string Provider { get; set; } = "unitedbridge";
+    /// <summary>Conexión de la capa de integraciones que guarda la llave (F0). La caja y el origen siguen aquí.</summary>
+    public Guid? ConnectionId { get; set; }
+    public IntegrationConnection? Connection { get; set; }
+    /// <summary>Legado: la llave vive en la conexión desde F0. Se lee solo si la conexión no tiene llave todavía.</summary>
     public string? ApiKeyEnc { get; set; }
     public string? ApiKeyLast4 { get; set; }
     // Código de servicio del proveedor: UPS_GROUND, FEDEX_HOME_DELIVERY, USPS_UB_GA, BEST_UB_SERVICE...
