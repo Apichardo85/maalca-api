@@ -1,3 +1,4 @@
+using Maalca.Application.Inventory;
 using System.Text.Json;
 using Maalca.Application.Common;
 using Maalca.Application.Common.DTOs;
@@ -435,10 +436,12 @@ public class PublicCatalogService : IPublicCatalogService
         if (!inventory.Any(i => i.TrackStock)) return dtos;
 
         var reserved = await OrderService.ReservedUnitsAsync(_db, affiliateId);
+        // Por lote: lo que está en cuarentena, retirado, vencido o pasado de su fecha de retiro no se ofrece.
+        var unsellable = await StockLedger.UnsellableAsync(_db, affiliateId, inventory.Where(i => i.TrackStock).Select(i => i.Id).ToList());
 
         return dtos
             .Select(d => d.TrackStock == true && d.Stock.HasValue
-                ? d with { Stock = Math.Max(0, d.Stock.Value - (int)Math.Ceiling(reserved.GetValueOrDefault(d.Id))) }
+                ? d with { Stock = Math.Max(0, d.Stock.Value - (int)Math.Ceiling(reserved.GetValueOrDefault(d.Id)) - (int)Math.Ceiling(unsellable.GetValueOrDefault(d.Id))) }
                 : d)
             .ToList();
     }

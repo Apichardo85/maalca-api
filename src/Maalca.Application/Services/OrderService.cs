@@ -401,11 +401,13 @@ public class OrderService : IOrderService
             // Sin crear al cliente: acá todavía se está validando, el pedido puede no aceptarse.
             var excludeCustomerId = (await _customers.FindCustomerAsync(affiliateId, contactPhone, contactEmail))?.Id;
             var reserved = await ReservedUnitsAsync(_db, affiliateId, excludeCustomerId);
+            // Por lote: lo que está en cuarentena, retirado, vencido o pasado de su fecha de retiro no se vende.
+            var unsellable = await StockLedger.UnsellableAsync(_db, affiliateId, trackedInventory.Select(i => i.Id).ToList());
 
             foreach (var inv in trackedInventory)
             {
                 var wanted = requested.Where(r => Guid.TryParse(r.ItemId, out var rid) && rid == inv.Id).Sum(r => r.Qty);
-                var available = Math.Max(0, inv.Quantity - reserved.GetValueOrDefault(inv.Id));
+                var available = Math.Max(0, inv.Quantity - reserved.GetValueOrDefault(inv.Id) - unsellable.GetValueOrDefault(inv.Id));
                 if (wanted > available)
                     throw new ArgumentException(available <= 0
                         ? $"\"{inv.Name}\" está agotado."
@@ -469,8 +471,12 @@ public class OrderService : IOrderService
         };
         await AttachPosCustomerAsync(order, request.CustomerId, request.PriceListName);
         _db.Orders.Add(order);
-        await DecrementStockAsync(order);
-        await _db.SaveChangesAsync();
+        await using (var stock = await StockLedger.BeginAsync(_db))
+        {
+            await DecrementStockAsync(order);
+            await _db.SaveChangesAsync();
+            await stock.CommitAsync();
+        }
 
         await _notifications.NotifyOrderConfirmedAsync(order);
         var dto = ToDto(order);
@@ -529,9 +535,13 @@ public class OrderService : IOrderService
 
         // Baja el inventario con el mismo mecanismo que una venta normal. El movimiento queda con la llave de la
         // factura (antes se armaba un Order falso con Id = Invoice.Id y la nota decía "Pedido").
-        await DecrementStockAsync(affiliate.Id, JsonArrayField.Serialize(request.Items),
-            StockSource.PosInvoice(invoice.Id), $"Factura #{invoice.Id.ToString()[..8]}");
-        await _db.SaveChangesAsync();
+        await using (var stock = await StockLedger.BeginAsync(_db))
+        {
+            await DecrementStockAsync(affiliate.Id, JsonArrayField.Serialize(request.Items),
+                StockSource.PosInvoice(invoice.Id), $"Factura #{invoice.Id.ToString()[..8]}");
+            await _db.SaveChangesAsync();
+            await stock.CommitAsync();
+        }
 
         // Mismo formato de respuesta que una venta normal, para el recibo del POS (Pending = aún sin cobrar).
         var receipt = new Order
@@ -947,8 +957,12 @@ public class OrderService : IOrderService
         order.CollectedReference = string.IsNullOrWhiteSpace(reference) ? null : reference.Trim();
         order.UpdatedAt = DateTime.UtcNow;
         // Cobrado en el local = venta real: aquí se descuenta el stock (antes un "pagar al recoger" nunca lo tocaba).
-        await DecrementStockAsync(order);
-        await _db.SaveChangesAsync();
+        await using (var stock = await StockLedger.BeginAsync(_db))
+        {
+            await DecrementStockAsync(order);
+            await _db.SaveChangesAsync();
+            await stock.CommitAsync();
+        }
 
         var dto = ToDto(order);
         await _realtime.NotifyOrderUpdatedAsync(affiliateId, dto);
@@ -1005,8 +1019,12 @@ public class OrderService : IOrderService
             var customer = await LinkCustomerAsync(order.AffiliateId, order.CustomerName, order.CustomerPhone, order.CustomerEmail);
             order.CustomerId = customer?.Id;
         }
-        await DecrementStockAsync(order);
-        await _db.SaveChangesAsync();
+        await using (var stock = await StockLedger.BeginAsync(_db))
+        {
+            await DecrementStockAsync(order);
+            await _db.SaveChangesAsync();
+            await stock.CommitAsync();
+        }
 
         await _notifications.NotifyOrderConfirmedAsync(order);
         // Pedido recién pagado — aparece como "Nuevo" en el Kitchen Display.
@@ -1049,7 +1067,7 @@ public class OrderService : IOrderService
             var inv = inventoryItems.FirstOrDefault(i => i.Id == itemId);
             if (inv is null) continue;
 
-            StockLedger.Issue(_db, inv, item.Qty, source, $"Venta — {label}");
+            await StockLedger.IssueAsync(_db, inv, item.Qty, source, $"Venta — {label}");
         }
 
         // Camino de receta (Restaurante): itemId es un Product (plato), no un InventoryItem
@@ -1080,7 +1098,7 @@ public class OrderService : IOrderService
                 var consumed = line.Quantity * item.Qty;
                 if (consumed <= 0) continue;
 
-                StockLedger.Issue(_db, inv, consumed, source, $"Venta (receta) — {label}");
+                await StockLedger.IssueAsync(_db, inv, consumed, source, $"Venta (receta) — {label}");
             }
         }
     }

@@ -371,7 +371,7 @@ public class CommunityService : ICommunityService
             var shortage = requested > item.Quantity;
             item.UpdatedAt = now;
 
-            StockLedger.Issue(_db, item, requested, StockSource.Community(serving.Id),
+            await StockLedger.IssueAsync(_db, item, requested, StockSource.Community(serving.Id),
                 shortage
                     ? $"Servido — {combo.Name} x{quantity} (faltaron {requested - deducted} {item.Unit})"
                     : $"Servido — {combo.Name} x{quantity}",
@@ -543,7 +543,7 @@ public class CommunityService : ICommunityService
     {
         item.Name = r.Name.Trim();
         item.Unit = string.IsNullOrWhiteSpace(r.Unit) ? "unidad" : r.Unit.Trim().ToLowerInvariant();
-        item.Quantity = r.QuantityOnHand;
+        if (item.TrackingMode == InventoryTrackingModes.None) item.Quantity = r.QuantityOnHand;
         item.UnitCost = r.UnitCost;
         item.ExpirationDate = r.ExpirationDate;
         item.Source = r.Source is null ? null : ParseSource(r.Source);

@@ -950,7 +950,8 @@ public class InventoryService : IInventoryService
         existing.Description = item.Description;
         existing.DescriptionEn = string.IsNullOrWhiteSpace(item.DescriptionEn) ? null : item.DescriptionEn.Trim();
         existing.Category = item.Category;
-        existing.Quantity = item.Quantity;
+        // Con rastreo por lote o serie la existencia sale de lotes y unidades (StockLedger), no se escribe a mano.
+        if (existing.TrackingMode == InventoryTrackingModes.None) existing.Quantity = item.Quantity;
         existing.MinStock = item.MinStock;
         existing.UnitPrice = item.UnitPrice;
         existing.Unit = string.IsNullOrWhiteSpace(item.Unit) ? existing.Unit : item.Unit;
@@ -988,6 +989,16 @@ public class InventoryService : IInventoryService
             throw new InvalidOperationException(
                 $"No se puede eliminar \"{item.Name}\": está en la receta de {string.Join(", ", usedInDishes)}. Quítalo de esa receta primero.");
 
+        // Con lotes o unidades por serie no se borra: se archiva, para no perder la trazabilidad (las llaves son Restrict).
+        if (await _context.InventoryLots.AnyAsync(l => l.InventoryItemId == id) || await _context.Assets.AnyAsync(a => a.InventoryItemId == id))
+        {
+            item.Status = "Archived";
+            item.IsPubliclyVisible = false;
+            item.UpdatedAt = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+            return true;
+        }
+
         _context.InventoryItems.Remove(item);
         await _context.SaveChangesAsync();
         return true;
@@ -998,6 +1009,8 @@ public class InventoryService : IInventoryService
         var item = await _context.InventoryItems.FindAsync(movement.InventoryItemId);
         if (item == null || item.AffiliateId != affiliateId)
             throw new InvalidOperationException("Inventory item not found");
+        if (item.TrackingMode != InventoryTrackingModes.None)
+            throw new InvalidOperationException("Este producto se lleva por lote o serie: registra entradas con una recepción y salidas o conteos desde el lote.");
 
         // Movimiento manual del dueño: pasa por StockLedger como todos (negocio, motivo "adjustment" y la misma regla
         // de siempre: entrada suma, salida resta sin bajar de 0). Lo que vino del cliente solo aporta tipo, cantidad y nota.
@@ -1266,7 +1279,7 @@ public class InventoryService : IInventoryService
                 var nameEn = Cell(cols, "nameen"); if (nameEn is not null) found.NameEn = nameEn;
                 var descEn = Cell(cols, "descriptionen"); if (descEn is not null) found.DescriptionEn = descEn;
                 var cat = CategoryCell(cols); if (cat is not null) found.Category = cat;
-                var qty = ParseMoney(Cell(cols, "quantity")); if (qty is not null) found.Quantity = qty.Value;
+                var qty = ParseMoney(Cell(cols, "quantity")); if (qty is not null && found.TrackingMode == InventoryTrackingModes.None) found.Quantity = qty.Value;
                 var unit = Cell(cols, "unit"); if (unit is not null) found.Unit = unit;
                 var min = ParseMoney(Cell(cols, "minstock")); if (min is not null) found.MinStock = min.Value;
                 var price = ParseMoney(Cell(cols, "price")); if (price is not null) found.UnitPrice = price.Value;

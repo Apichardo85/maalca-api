@@ -305,7 +305,8 @@ public class CatalogCrudService : ICatalogCrudService
         ApplyImagesPatch(request.Images, request.ImageUrl, v => item.ImageUrl = v, v => item.Images = v);
         if (request.SortOrder.HasValue) item.SortOrder = request.SortOrder.Value;
         if (request.IsPubliclyVisible.HasValue) item.IsPubliclyVisible = request.IsPubliclyVisible.Value;
-        if (request.Stock.HasValue) item.Quantity = request.Stock.Value;
+        // Con rastreo por lote o serie la existencia sale de lotes y unidades (StockLedger), no se escribe a mano.
+        if (request.Stock.HasValue && item.TrackingMode == InventoryTrackingModes.None) item.Quantity = request.Stock.Value;
         if (request.Status is not null) item.Status = request.Status;
         if (request.DescriptionEn is not null) item.DescriptionEn = request.DescriptionEn;
         if (request.Retail is not null) RetailAttributes.Apply(item, request.Retail);
@@ -491,7 +492,8 @@ public class CatalogCrudService : ICatalogCrudService
         ApplyImagesPatch(request.Images, request.ImageUrl, v => item.ImageUrl = v, v => item.Images = v);
         if (request.SortOrder.HasValue) item.SortOrder = request.SortOrder.Value;
         if (request.IsPubliclyVisible.HasValue) item.IsPubliclyVisible = request.IsPubliclyVisible.Value;
-        if (request.Stock.HasValue) item.Quantity = request.Stock.Value;
+        // Con rastreo por lote o serie la existencia sale de lotes y unidades (StockLedger), no se escribe a mano.
+        if (request.Stock.HasValue && item.TrackingMode == InventoryTrackingModes.None) item.Quantity = request.Stock.Value;
         if (request.Retail is not null) RetailAttributes.Apply(item, request.Retail);
 
         await _db.SaveChangesAsync();

@@ -572,6 +572,8 @@ public partial class RouteService : IRouteService
             }
         }
 
+        // Lotes y series bloquean sus filas: la entrega y su descuento de existencia van en una sola transacción.
+        await using var stock = await StockLedger.BeginAsync(_db);
         await DecrementStockAsync(affiliateId, delivery, route.Name);
 
         stop.Status = "visited";
@@ -580,10 +582,13 @@ public partial class RouteService : IRouteService
         try
         {
             await _db.SaveChangesAsync();
+            await stock.CommitAsync();
         }
         catch (DbUpdateException) when (key is not null)
         {
             // Dos reintentos simultáneos con la misma clave: el índice único dejó pasar solo uno → devuelve el ganador.
+            // La transacción quedó abortada por el error: se deshace antes de volver a leer.
+            if (_db.Database.CurrentTransaction is not null) await _db.Database.RollbackTransactionAsync();
             _db.ChangeTracker.Clear();
             var winner = await FindDeliveryByKeyAsync(affiliateId, key);
             if (winner is null) throw;
@@ -627,7 +632,7 @@ public partial class RouteService : IRouteService
             // TrackStock apagado = el dueño no lleva stock de ese item (agua a granel, por ejemplo).
             if (inv is null || !inv.TrackStock) continue;
 
-            StockLedger.Issue(_db, inv, line.Quantity, StockSource.RouteDelivery(delivery.Id), $"Entrega en ruta: {routeName}");
+            await StockLedger.IssueAsync(_db, inv, line.Quantity, StockSource.RouteDelivery(delivery.Id), $"Entrega en ruta: {routeName}");
         }
     }
 
