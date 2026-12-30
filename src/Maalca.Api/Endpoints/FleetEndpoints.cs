@@ -116,6 +116,28 @@ public static class FleetEndpoints
         });
     }
 
+    /// <summary>R4: transportistas del negocio y envíos por pedido. Dueño y gerente.</summary>
+    public static void MapShipmentEndpoints(WebApplication app)
+    {
+        const string b = "/api/affiliates/{id:guid}";
+
+        app.MapGet($"{b}/carriers", async (HttpContext ctx, ShipmentService svc, Guid id, bool? includeInactive) =>
+            Admin(ctx, id) ? Results.Ok(await svc.ListCarriersAsync(id, includeInactive ?? false)) : Results.Forbid());
+        app.MapPost($"{b}/carriers", async (HttpContext ctx, ShipmentService svc, Guid id, UpsertCarrierRequest body) =>
+            Admin(ctx, id) ? await Run(async () => Results.Ok(await svc.CreateCarrierAsync(id, body, Actor(ctx)))) : Results.Forbid());
+        app.MapPut($"{b}/carriers/{{carrierId:guid}}", async (HttpContext ctx, ShipmentService svc, Guid id, Guid carrierId, UpsertCarrierRequest body) =>
+            Admin(ctx, id) ? await Run(async () => Found(await svc.UpdateCarrierAsync(id, carrierId, body, Actor(ctx)))) : Results.Forbid());
+
+        app.MapGet($"{b}/shipments", async (HttpContext ctx, ShipmentService svc, Guid id, string? status, DateOnly? from, DateOnly? to) =>
+            Admin(ctx, id) ? Results.Ok(await svc.ListAsync(id, null, status, from, to)) : Results.Forbid());
+        app.MapGet($"{b}/orders/{{orderId:guid}}/shipments", async (HttpContext ctx, ShipmentService svc, Guid id, Guid orderId) =>
+            Admin(ctx, id) ? Results.Ok(await svc.ListAsync(id, orderId, null, null, null)) : Results.Forbid());
+        app.MapPost($"{b}/orders/{{orderId:guid}}/shipments", async (HttpContext ctx, ShipmentService svc, Guid id, Guid orderId, CreateShipmentRequest body) =>
+            Admin(ctx, id) ? await Run(async () => Found(await svc.CreateAsync(id, orderId, body, Actor(ctx)))) : Results.Forbid());
+        app.MapPatch($"{b}/shipments/{{shipmentId:guid}}", async (HttpContext ctx, ShipmentService svc, Guid id, Guid shipmentId, UpdateShipmentRequest body) =>
+            Admin(ctx, id) ? await Run(async () => Found(await svc.UpdateAsync(id, shipmentId, body, Actor(ctx)))) : Results.Forbid());
+    }
+
     private static IResult Found(object? value) => value is null ? Results.NotFound() : Results.Ok(value);
 
     private static async Task<IResult> Run(Func<Task<IResult>> action)

@@ -176,6 +176,8 @@ public class AppDbContext : DbContext
     public DbSet<Skill> Skills => Set<Skill>();
     public DbSet<TeamMemberSkill> TeamMemberSkills => Set<TeamMemberSkill>();
     public DbSet<CustomerRequirement> CustomerRequirements => Set<CustomerRequirement>();
+    public DbSet<Carrier> Carriers => Set<Carrier>();
+    public DbSet<Shipment> Shipments => Set<Shipment>();
     public DbSet<RouteTemplateStop> RouteTemplateStops => Set<RouteTemplateStop>();
     public DbSet<VehiclePosition> VehiclePositions => Set<VehiclePosition>();
     public DbSet<Delivery> Deliveries => Set<Delivery>();
@@ -2391,6 +2393,32 @@ public class AppDbContext : DbContext
             entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(e => new { e.AffiliateId, e.Name }).IsUnique();
         });
+        // Transportistas y envíos por pedido (R4 de Rutas y flota).
+        modelBuilder.Entity<Carrier>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).HasMaxLength(60).IsRequired();
+            entity.Property(e => e.TrackingUrlTemplate).HasMaxLength(300);
+            entity.Property(e => e.Phone).HasMaxLength(30);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.AffiliateId, e.Name }).IsUnique();
+        });
+        modelBuilder.Entity<Shipment>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.TrackingNumber).HasMaxLength(80).IsRequired();
+            entity.Property(e => e.Cost).HasPrecision(18, 2);
+            entity.Property(e => e.Status).HasMaxLength(12).IsRequired();
+            entity.Property(e => e.Notes).HasMaxLength(500);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Order).WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Carrier).WithMany().HasForeignKey(e => e.CarrierId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => e.OrderId);
+            entity.HasIndex(e => new { e.AffiliateId, e.ShippedAt });
+            entity.HasIndex(e => new { e.CarrierId, e.TrackingNumber });
+            entity.ToTable(t => t.HasCheckConstraint("CK_Shipment_Status", "\"Status\" IN ('shipped', 'delivered', 'returned')"));
+        });
+
         modelBuilder.Entity<TeamMemberSkill>(entity =>
         {
             entity.HasKey(e => e.Id);

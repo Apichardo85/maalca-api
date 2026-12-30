@@ -134,7 +134,12 @@ public record OrderTrackingDto(
     string? TrackingNumber = null,
     string? TrackingUrl = null,
     DateTime? ShippedAt = null,
-    string? OrderCode = null);
+    string? OrderCode = null,
+    // Entrega con flota propia o por transportista: "scheduled" (en una ruta que no ha salido), "en_route",
+    // "shipped" o "delivered"; con quién recibió cuando lo entregó la ruta.
+    string? DeliveryStatus = null,
+    DateTime? DeliveredAt = null,
+    string? ReceivedBy = null);
 
 public record TrackingPayRequest(string SuccessUrl, string CancelUrl);
 
