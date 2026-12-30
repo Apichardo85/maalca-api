@@ -3,13 +3,13 @@ namespace Maalca.Application.Common.DTOs;
 public record VehicleDto(
     Guid Id, string Plate, string? Name, int CapacityContainers,
     Guid? DriverId, string? DriverName, string Status, bool IsActive, string? Notes,
-    string OdometerUnit = "km", decimal? Odometer = null, decimal? CostPerDistance = null);
+    string OdometerUnit = "km", decimal? Odometer = null, decimal? CostPerDistance = null, Guid? InspectionPlanId = null);
 
 /// <summary>OdometerUnit "km" (por defecto) o "mi"; CostPerDistance = costo fijo opcional por km o milla.</summary>
 public record UpsertVehicleRequest(
     string Plate, string? Name = null, int CapacityContainers = 0,
     Guid? DriverId = null, string? Status = null, bool IsActive = true, string? Notes = null,
-    string? OdometerUnit = null, decimal? Odometer = null, decimal? CostPerDistance = null);
+    string? OdometerUnit = null, decimal? Odometer = null, decimal? CostPerDistance = null, Guid? InspectionPlanId = null);
 
 public record RouteStopDto(
     Guid Id, Guid? CustomerId, string CustomerName, string? CustomerPhone, string? CustomerAddress,
@@ -27,7 +27,8 @@ public record RouteDto(
     int StopsTotal, int StopsDone,
     IReadOnlyList<RouteStopDto> Stops,
     IReadOnlyList<RouteCrewMemberDto>? Crew = null,
-    decimal? OdometerStart = null, decimal? OdometerEnd = null, string? OdometerUnit = null);
+    decimal? OdometerStart = null, decimal? OdometerEnd = null, string? OdometerUnit = null,
+    Guid? InspectionPlanId = null, Guid? PreDepartureInspectionId = null);
 
 /// <summary>Quién va en la ruta. El chofer aparece con Role "driver" y es el mismo DriverId de la ruta.</summary>
 public record RouteCrewMemberDto(Guid TeamMemberId, string Name, string Role);

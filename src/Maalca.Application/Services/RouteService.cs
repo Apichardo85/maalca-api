@@ -1006,6 +1006,8 @@ public partial class RouteService : IRouteService
         if (r.OdometerUnit is not null && !OdometerUnits.IsValid(r.OdometerUnit)) throw new ArgumentException("Unidad del odómetro inválida (km o mi).");
         if (r.Odometer is < 0 or > 10_000_000) throw new ArgumentException("La lectura del odómetro es inválida.");
         if (r.CostPerDistance is < 0 or > 10_000) throw new ArgumentException("El costo por distancia está fuera de rango.");
+        if (r.InspectionPlanId is { } plan && !await _db.QualityPlans.AnyAsync(p => p.Id == plan && p.AffiliateId == affiliateId && p.IsActive))
+            throw new ArgumentException("El plan de inspección no existe o está inactivo.");
         await EnsureDriverAsync(affiliateId, r.DriverId);
     }
 
@@ -1021,6 +1023,7 @@ public partial class RouteService : IRouteService
         v.OdometerUnit = r.OdometerUnit ?? v.OdometerUnit;
         if (r.Odometer.HasValue) v.Odometer = Math.Round(r.Odometer.Value, 1);
         v.CostPerDistance = r.CostPerDistance is { } c ? Math.Round(c, 4) : null;
+        v.InspectionPlanId = r.InspectionPlanId;
     }
 
     /// <summary>Valida el request y devuelve el vehículo y el conductor efectivo (el del request o, si falta, el del vehículo).</summary>
@@ -1117,7 +1120,7 @@ public partial class RouteService : IRouteService
             r.Status, r.LoadedFull, r.DepartedAt, r.ClosedAt, r.Notes,
             r.Stops.Count, r.Stops.Count(s => s.Status != "pending"), stops,
             includeStops ? CrewDto(r, driverNames) : null,
-            r.OdometerStart, r.OdometerEnd, r.Vehicle?.OdometerUnit);
+            r.OdometerStart, r.OdometerEnd, r.Vehicle?.OdometerUnit, r.Vehicle?.InspectionPlanId, r.PreDepartureInspectionId);
     }
 
     private static RouteTemplateDto ToDto(RouteTemplate t, Dictionary<Guid, string> driverNames, Dictionary<Guid, Customer> customers) =>
@@ -1134,7 +1137,7 @@ public partial class RouteService : IRouteService
     private static VehicleDto ToDto(Vehicle v, Dictionary<Guid, string> driverNames) =>
         new(v.Id, v.Plate, v.Name, v.CapacityContainers, v.DriverId,
             v.DriverId.HasValue && driverNames.TryGetValue(v.DriverId.Value, out var dn) ? dn : null,
-            v.Status, v.IsActive, v.Notes, v.OdometerUnit, v.Odometer, v.CostPerDistance);
+            v.Status, v.IsActive, v.Notes, v.OdometerUnit, v.Odometer, v.CostPerDistance, v.InspectionPlanId);
 
     private static DeliveryDto ToDto(Delivery d, decimal? paymentAmount, string? invoiceNumber = null, Guid? orderId = null)
     {

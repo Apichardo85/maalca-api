@@ -23,6 +23,8 @@ public class Vehicle : AuditableEntity
     public decimal? Odometer { get; set; }
     /// <summary>Costo fijo opcional por km o milla (seguro, depreciación, gomas), en la unidad del vehículo.</summary>
     public decimal? CostPerDistance { get; set; }
+    /// <summary>Plan de Calidad para la inspección antes de salir (llantas, luces, combustible). Null = no se inspecciona.</summary>
+    public Guid? InspectionPlanId { get; set; }
 
     public Affiliate? Affiliate { get; set; }
 }

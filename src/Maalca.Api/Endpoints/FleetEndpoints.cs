@@ -1,5 +1,7 @@
 using Maalca.Application.Common.Interfaces;
+using Maalca.Application.Quality;
 using Maalca.Application.Services;
+using Maalca.Domain.Entities;
 
 namespace Maalca.Api.Endpoints;
 
@@ -59,6 +61,62 @@ public static class FleetEndpoints
             });
         });
     }
+
+    /// <summary>R3: habilidades del equipo, requisitos del cliente, chequeo de la tripulación e inspección antes de salir.</summary>
+    public static void MapCrewSkillEndpoints(WebApplication app)
+    {
+        const string b = "/api/affiliates/{id:guid}";
+
+        app.MapGet($"{b}/skills", async (HttpContext ctx, CrewSkillService svc, Guid id, bool? includeInactive) =>
+            Admin(ctx, id) ? Results.Ok(await svc.ListSkillsAsync(id, includeInactive ?? false)) : Results.Forbid());
+        app.MapPost($"{b}/skills", async (HttpContext ctx, CrewSkillService svc, Guid id, UpsertSkillRequest body) =>
+            Admin(ctx, id) ? await Run(async () => Results.Ok(await svc.CreateSkillAsync(id, body, Actor(ctx)))) : Results.Forbid());
+        app.MapPut($"{b}/skills/{{skillId:guid}}", async (HttpContext ctx, CrewSkillService svc, Guid id, Guid skillId, UpsertSkillRequest body) =>
+            Admin(ctx, id) ? await Run(async () => Found(await svc.UpdateSkillAsync(id, skillId, body, Actor(ctx)))) : Results.Forbid());
+
+        app.MapGet($"{b}/team/{{memberId:guid}}/skills", async (HttpContext ctx, CrewSkillService svc, Guid id, Guid memberId) =>
+            Admin(ctx, id) ? Found(await svc.GetMemberSkillsAsync(id, memberId)) : Results.Forbid());
+        app.MapPut($"{b}/team/{{memberId:guid}}/skills", async (HttpContext ctx, CrewSkillService svc, Guid id, Guid memberId, SetMemberSkillsRequest body) =>
+            Admin(ctx, id) ? await Run(async () => Found(await svc.SetMemberSkillsAsync(id, memberId, body))) : Results.Forbid());
+
+        app.MapGet($"{b}/customers/{{customerId:guid}}/requirements", async (HttpContext ctx, CrewSkillService svc, Guid id, Guid customerId) =>
+            Admin(ctx, id) ? Found(await svc.GetCustomerRequirementsAsync(id, customerId)) : Results.Forbid());
+        app.MapPut($"{b}/customers/{{customerId:guid}}/requirements", async (HttpContext ctx, CrewSkillService svc, Guid id, Guid customerId, SetCustomerRequirementsRequest body) =>
+            Admin(ctx, id) ? await Run(async () => Found(await svc.SetCustomerRequirementsAsync(id, customerId, body))) : Results.Forbid());
+
+        app.MapGet($"{b}/routes/{{routeId:guid}}/crew-check", async (HttpContext ctx, CrewSkillService svc, Guid id, Guid routeId) =>
+            Admin(ctx, id) ? Found(await svc.CheckRouteAsync(id, routeId)) : Results.Forbid());
+
+        // El chofer (o la tripulación) inspecciona su vehículo antes de salir. No cumplir avisa al dueño; no bloquea la ruta.
+        app.MapPost($"{b}/routes/{{routeId:guid}}/inspection", async (HttpContext ctx, IRouteService routes, CrewSkillService svc,
+            IOwnerNotificationService owner, Guid id, Guid routeId, PreDepartureInspectionRequest body) =>
+        {
+            if (!Owner(ctx, id)) return Results.Forbid();
+            var scope = await ScopeAsync(ctx, routes, id);
+            if (Staff(ctx) && scope is null) return Results.NotFound();
+            var route = await routes.GetRouteAsync(id, routeId, scope);
+            if (route is null) return Results.NotFound();
+            return await Run(async () =>
+            {
+                var result = await svc.InspectBeforeDepartureAsync(id, routeId, body, scope, Actor(ctx));
+                if (result is null) return Results.NotFound();
+                if (result.Result == QualityResults.Fail)
+                {
+                    try
+                    {
+                        await owner.NotifyAsync(id, "vehicle_inspection_failed",
+                            $"Vehículo {route.VehiclePlate}: la inspección no cumple", $"Ruta {route.Name}. Revisa las lecturas antes de que siga.",
+                            $"Vehicle {route.VehiclePlate}: inspection failed", $"Route {route.Name}. Check the readings before it continues.",
+                            "routes", routeId);
+                    }
+                    catch (Exception) { /* El aviso no deshace la inspección guardada. */ }
+                }
+                return Results.Ok(result);
+            });
+        });
+    }
+
+    private static IResult Found(object? value) => value is null ? Results.NotFound() : Results.Ok(value);
 
     private static async Task<IResult> Run(Func<Task<IResult>> action)
     {

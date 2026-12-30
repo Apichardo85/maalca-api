@@ -2733,6 +2733,46 @@ namespace Maalca.Infrastructure.Migrations
                     b.ToTable("Customers");
                 });
 
+            modelBuilder.Entity("Maalca.Domain.Entities.CustomerRequirement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AffiliateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CustomerSiteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SkillId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AffiliateId");
+
+                    b.HasIndex("CustomerSiteId");
+
+                    b.HasIndex("SkillId");
+
+                    b.HasIndex("CustomerId", "CustomerSiteId", "SkillId")
+                        .IsUnique();
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("CustomerId", "CustomerSiteId", "SkillId"), false);
+
+                    b.ToTable("CustomerRequirements");
+                });
+
             modelBuilder.Entity("Maalca.Domain.Entities.CustomerSite", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3005,6 +3045,9 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<Guid?>("PickupZoneId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("PreDepartureInspectionId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("PublicCode")
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
@@ -3040,6 +3083,8 @@ namespace Maalca.Infrastructure.Migrations
                     b.HasIndex("DriverId");
 
                     b.HasIndex("PickupZoneId");
+
+                    b.HasIndex("PreDepartureInspectionId");
 
                     b.HasIndex("VehicleId");
 
@@ -8564,6 +8609,47 @@ namespace Maalca.Infrastructure.Migrations
                     b.ToTable("ShippingMethods");
                 });
 
+            modelBuilder.Entity("Maalca.Domain.Entities.Skill", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AffiliateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("NameEn")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AffiliateId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("Skills");
+                });
+
             modelBuilder.Entity("Maalca.Domain.Entities.StaffTask", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9180,6 +9266,39 @@ namespace Maalca.Infrastructure.Migrations
                     b.ToTable("TeamMembers");
                 });
 
+            modelBuilder.Entity("Maalca.Domain.Entities.TeamMemberSkill", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AffiliateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SkillId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TeamMemberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SkillId");
+
+                    b.HasIndex("AffiliateId", "SkillId");
+
+                    b.HasIndex("TeamMemberId", "SkillId")
+                        .IsUnique();
+
+                    b.ToTable("TeamMemberSkills");
+                });
+
             modelBuilder.Entity("Maalca.Domain.Entities.TimeBlock", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9454,6 +9573,9 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<Guid?>("DriverId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("InspectionPlanId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -9494,6 +9616,8 @@ namespace Maalca.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("DriverId");
+
+                    b.HasIndex("InspectionPlanId");
 
                     b.HasIndex("AffiliateId", "Plate");
 
@@ -11428,6 +11552,38 @@ namespace Maalca.Infrastructure.Migrations
                     b.Navigation("Affiliate");
                 });
 
+            modelBuilder.Entity("Maalca.Domain.Entities.CustomerRequirement", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", null)
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.CustomerSite", "CustomerSite")
+                        .WithMany()
+                        .HasForeignKey("CustomerSiteId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Maalca.Domain.Entities.Skill", "Skill")
+                        .WithMany()
+                        .HasForeignKey("SkillId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Customer");
+
+                    b.Navigation("CustomerSite");
+
+                    b.Navigation("Skill");
+                });
+
             modelBuilder.Entity("Maalca.Domain.Entities.CustomerSite", b =>
                 {
                     b.HasOne("Maalca.Domain.Entities.Affiliate", "Affiliate")
@@ -11521,6 +11677,11 @@ namespace Maalca.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("PickupZoneId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Maalca.Domain.Entities.QualityInspection", null)
+                        .WithMany()
+                        .HasForeignKey("PreDepartureInspectionId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Maalca.Domain.Entities.Vehicle", "Vehicle")
                         .WithMany()
@@ -12862,6 +13023,15 @@ namespace Maalca.Infrastructure.Migrations
                     b.Navigation("Affiliate");
                 });
 
+            modelBuilder.Entity("Maalca.Domain.Entities.Skill", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", null)
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Maalca.Domain.Entities.StaffTask", b =>
                 {
                     b.HasOne("Maalca.Domain.Entities.Affiliate", "Affiliate")
@@ -12982,6 +13152,31 @@ namespace Maalca.Infrastructure.Migrations
                     b.Navigation("Affiliate");
                 });
 
+            modelBuilder.Entity("Maalca.Domain.Entities.TeamMemberSkill", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", null)
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.Skill", "Skill")
+                        .WithMany()
+                        .HasForeignKey("SkillId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.TeamMember", "TeamMember")
+                        .WithMany()
+                        .HasForeignKey("TeamMemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Skill");
+
+                    b.Navigation("TeamMember");
+                });
+
             modelBuilder.Entity("Maalca.Domain.Entities.TimeBlock", b =>
                 {
                     b.HasOne("Maalca.Domain.Entities.Affiliate", "Affiliate")
@@ -13076,6 +13271,11 @@ namespace Maalca.Infrastructure.Migrations
                     b.HasOne("Maalca.Domain.Entities.TeamMember", null)
                         .WithMany()
                         .HasForeignKey("DriverId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.QualityPlan", null)
+                        .WithMany()
+                        .HasForeignKey("InspectionPlanId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Affiliate");

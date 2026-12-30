@@ -173,6 +173,9 @@ public class AppDbContext : DbContext
     public DbSet<RouteTemplate> RouteTemplates => Set<RouteTemplate>();
     public DbSet<RouteCrewMember> RouteCrewMembers => Set<RouteCrewMember>();
     public DbSet<FuelEntry> FuelEntries => Set<FuelEntry>();
+    public DbSet<Skill> Skills => Set<Skill>();
+    public DbSet<TeamMemberSkill> TeamMemberSkills => Set<TeamMemberSkill>();
+    public DbSet<CustomerRequirement> CustomerRequirements => Set<CustomerRequirement>();
     public DbSet<RouteTemplateStop> RouteTemplateStops => Set<RouteTemplateStop>();
     public DbSet<VehiclePosition> VehiclePositions => Set<VehiclePosition>();
     public DbSet<Delivery> Deliveries => Set<Delivery>();
@@ -2376,6 +2379,35 @@ public class AppDbContext : DbContext
             entity.Property(e => e.Odometer).HasPrecision(12, 1);
             entity.Property(e => e.CostPerDistance).HasPrecision(12, 4);
             entity.ToTable(t => t.HasCheckConstraint("CK_Vehicle_OdometerUnit", "\"OdometerUnit\" IN ('km', 'mi')"));
+            entity.HasOne<QualityPlan>().WithMany().HasForeignKey(e => e.InspectionPlanId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // Habilidades del equipo y lo que pide cada cliente (R3 de Rutas y flota), llave con llave.
+        modelBuilder.Entity<Skill>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).HasMaxLength(80).IsRequired();
+            entity.Property(e => e.NameEn).HasMaxLength(80);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.AffiliateId, e.Name }).IsUnique();
+        });
+        modelBuilder.Entity<TeamMemberSkill>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.TeamMember).WithMany().HasForeignKey(e => e.TeamMemberId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Skill).WithMany().HasForeignKey(e => e.SkillId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.TeamMemberId, e.SkillId }).IsUnique();
+            entity.HasIndex(e => new { e.AffiliateId, e.SkillId });
+        });
+        modelBuilder.Entity<CustomerRequirement>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Customer).WithMany().HasForeignKey(e => e.CustomerId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.CustomerSite).WithMany().HasForeignKey(e => e.CustomerSiteId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Skill).WithMany().HasForeignKey(e => e.SkillId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.CustomerId, e.CustomerSiteId, e.SkillId }).IsUnique().AreNullsDistinct(false);
         });
 
         // FuelEntry -- carga de combustible; su gasto vive en Expenses (ExpenseId), una sola fuente.
@@ -2430,6 +2462,7 @@ public class AppDbContext : DbContext
             entity.HasOne<TeamMember>().WithMany().HasForeignKey(e => e.DriverId).OnDelete(DeleteBehavior.SetNull);
             entity.Property(e => e.OdometerStart).HasPrecision(12, 1);
             entity.Property(e => e.OdometerEnd).HasPrecision(12, 1);
+            entity.HasOne<QualityInspection>().WithMany().HasForeignKey(e => e.PreDepartureInspectionId).OnDelete(DeleteBehavior.SetNull);
         });
 
         // RouteCrewMember -- quién va en la ruta (chofer, técnico, ayudante), llave con llave.

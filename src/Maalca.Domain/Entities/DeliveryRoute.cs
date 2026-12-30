@@ -23,6 +23,8 @@ public class DeliveryRoute : AuditableEntity
     /// <summary>Odómetro al salir y al cerrar, en la unidad del vehículo. Distancia de la ruta = final − inicial.</summary>
     public decimal? OdometerStart { get; set; }
     public decimal? OdometerEnd { get; set; }
+    /// <summary>Inspección del vehículo hecha antes de salir (motor de Calidad, con VehicleId). Si no cumple, avisa; no bloquea.</summary>
+    public Guid? PreDepartureInspectionId { get; set; }
     public string? Notes { get; set; }
     /// <summary>Ruta fija de la que salió (null si se armó a mano). Única por (plantilla, fecha): evita duplicar el día.</summary>
     public Guid? TemplateId { get; set; }
