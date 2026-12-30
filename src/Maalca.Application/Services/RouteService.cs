@@ -866,7 +866,23 @@ public partial class RouteService : IRouteService
 
         var types = await GetContainerTypesForSheetAsync(affiliateId);
         return new DriverSheetDto(route.Id, route.Name, route.RouteDate, route.Status, route.Vehicle?.Plate, route.LoadedFull,
-            stops, types, DateTime.UtcNow, cargo);
+            stops, types, DateTime.UtcNow, cargo, await DriverFleetAsync(affiliateId, route));
+    }
+
+    private async Task<DriverFleetDto> DriverFleetAsync(Guid affiliateId, DeliveryRoute route)
+    {
+        var planId = route.Vehicle?.InspectionPlanId;
+        var plan = planId.HasValue
+            ? await _db.QualityPlans.AsNoTracking().Where(p => p.Id == planId && p.AffiliateId == affiliateId && p.IsActive)
+                .Select(p => new { p.Id, p.Name, p.NameEn }).FirstOrDefaultAsync()
+            : null;
+        var parameters = plan is null
+            ? new List<Maalca.Application.Quality.QualityParameterDto>()
+            : await _db.QualityParameters.AsNoTracking().Where(x => x.QualityPlanId == plan.Id && x.IsActive).OrderBy(x => x.SortOrder)
+                .Select(x => new Maalca.Application.Quality.QualityParameterDto(x.Id, x.Name, x.NameEn, x.Unit, x.Kind, x.Min, x.Max,
+                    x.IsRequired, x.SortOrder, x.IsActive)).ToListAsync();
+        return new DriverFleetDto(route.VehicleId, route.Vehicle?.OdometerUnit ?? OdometerUnits.Km, route.Vehicle?.Odometer,
+            route.OdometerStart, route.OdometerEnd, plan?.Id, plan?.Name, plan?.NameEn, parameters, route.PreDepartureInspectionId);
     }
 
     /// <summary>

@@ -242,7 +242,9 @@ public partial class RouteService
             s.ArrivedAt, s.DepartedAt, site?.GpsLat ?? c?.GpsLat, site?.GpsLng ?? c?.GpsLng, s.Kind,
             OrderId: s.OrderId, OrderCode: s.OrderId is { } oid ? oid.ToString("N")[..8].ToUpperInvariant() : null,
             WorkOrderId: s.WorkOrderId, WorkOrderType: s.WorkOrder?.Type, WorkOrderStatus: s.WorkOrder?.Status,
-            WorkOrderTitle: s.WorkOrder?.Title, SiteName: site?.Name);
+            WorkOrderTitle: s.WorkOrder?.Title, SiteName: site?.Name,
+            // Pedido con pago contra entrega aún sin cobrar: lo que el chofer cobra en la puerta. Si ya está pagado, nada.
+            OrderAmountDue: s.Order is { } o && o.PaymentMethod == OrderService.PayAtPickupMethod && o.CollectedAt is null ? o.Total : null);
     }
 
     /// <summary>Lo declarado y lo registrado de cada recogida, más el tarifario y las formas de cobro, para la hoja del chofer.</summary>

@@ -18,7 +18,8 @@ public record RouteStopDto(
     string Kind = "delivery", Guid? PickupRequestId = null, int? PickupCode = null,
     Guid? OrderId = null, string? OrderCode = null,
     Guid? WorkOrderId = null, string? WorkOrderType = null, string? WorkOrderStatus = null, string? WorkOrderTitle = null,
-    string? SiteName = null);
+    string? SiteName = null,
+    decimal? OrderAmountDue = null);
 
 public record RouteDto(
     Guid Id, string Name, DateOnly RouteDate,
@@ -145,7 +146,19 @@ public record DriverSheetDto(
     IReadOnlyList<DriverStopDto> Stops,
     IReadOnlyList<ContainerTypeDto> ContainerTypes,
     DateTime GeneratedAt,
-    DriverCargoDto? Cargo = null);
+    DriverCargoDto? Cargo = null,
+    DriverFleetDto? Fleet = null);
+
+/// <summary>
+/// Lo que el chofer necesita del vehículo en el teléfono (R5 de Rutas y flota): unidad y lectura del odómetro, y la
+/// inspección antes de salir con sus parámetros (el perfil chofer no lee Calidad, así que viajan aquí).
+/// </summary>
+public record DriverFleetDto(
+    Guid? VehicleId, string OdometerUnit, decimal? VehicleOdometer,
+    decimal? OdometerStart, decimal? OdometerEnd,
+    Guid? InspectionPlanId, string? InspectionPlanName, string? InspectionPlanNameEn,
+    IReadOnlyList<Maalca.Application.Quality.QualityParameterDto> InspectionParameters,
+    Guid? PreDepartureInspectionId);
 
 public record RouteTemplateStopDto(Guid CustomerId, string CustomerName, string? CustomerAddress, int SortOrder);
 

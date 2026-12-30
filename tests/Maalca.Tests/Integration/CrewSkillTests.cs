@@ -77,6 +77,12 @@ public class CrewSkillTests(TestDatabase database) : IClassFixture<TestDatabase>
         var routes = TestDatabase.Routes(db);
         await routes.UpdateVehicleAsync(s.Aid, s.VehicleId, new UpsertVehicleRequest("B998877", DriverId: s.DriverId, InspectionPlanId: plan.Id), "test");
 
+        // El chofer no lee Calidad: el plan y sus parámetros le llegan en la hoja de ruta.
+        var fleet = (await routes.GetDriverSheetAsync(s.Aid, s.RouteId))!.Fleet!;
+        Assert.Equal(plan.Id, fleet.InspectionPlanId);
+        Assert.Equal("Presión de llantas", Assert.Single(fleet.InspectionParameters).Name);
+        Assert.Null(fleet.PreDepartureInspectionId);
+
         var svc = new CrewSkillService(db);
         var result = await svc.InspectBeforeDepartureAsync(s.Aid, s.RouteId, new PreDepartureInspectionRequest(
             new[] { new QualityReadingInput(tires.Id, NumericValue: 22) }), null, "test");

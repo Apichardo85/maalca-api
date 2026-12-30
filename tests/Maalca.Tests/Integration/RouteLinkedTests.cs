@@ -77,6 +77,7 @@ public class RouteLinkedTests(TestDatabase database) : IClassFixture<TestDatabas
             var stop = Assert.Single(route!.Stops);
             Assert.Equal(orderId, stop.OrderId);
             Assert.Equal(s.CustomerId, stop.CustomerId);
+            Assert.Null(stop.OrderAmountDue); // ya cobrado: el chofer no cobra en la puerta
             Assert.DoesNotContain((await routes.GetUnroutedAsync(s.Aid)).Orders, o => o.Id == orderId);
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
                 routes.AddStopAsync(s.Aid, routeId, new AddRouteStopRequest(OrderId: orderId), "test"));
