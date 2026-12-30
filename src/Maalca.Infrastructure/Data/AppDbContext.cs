@@ -2986,5 +2986,35 @@ public class AppDbContext : DbContext
             entity.HasIndex(e => e.Status);
             entity.HasIndex(e => e.CreatedAt);
         });
+
+        // Llaves que faltaban: enlaces que ya eran Guid pero sin FK declarada. Todo lo que acepta nulo queda en SetNull
+        // (borrar el registro de origen no borra la historia); lo que es del negocio o de la ruta cae con él.
+        modelBuilder.Entity<DeliveryItem>().HasOne<InventoryItem>().WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<DeliveryRoute>().HasOne<RouteTemplate>().WithMany().HasForeignKey(x => x.TemplateId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<VehiclePosition>().HasOne<DeliveryRoute>().WithMany().HasForeignKey(x => x.RouteId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<VehiclePosition>().HasOne<Affiliate>().WithMany().HasForeignKey(x => x.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<Delivery>().HasOne<Invoice>().WithMany().HasForeignKey(x => x.InvoiceId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<Delivery>().HasOne<Payment>().WithMany().HasForeignKey(x => x.PaymentId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<Delivery>().HasOne<Affiliate>().WithMany().HasForeignKey(x => x.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<Delivery>().HasOne<UserAffiliateMap>().WithMany().HasForeignKey(x => x.RegisteredByMapId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<RouteStop>().HasOne<Affiliate>().WithMany().HasForeignKey(x => x.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<RouteStopLine>().HasOne<Affiliate>().WithMany().HasForeignKey(x => x.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<RouteTemplateStop>().HasOne<Affiliate>().WithMany().HasForeignKey(x => x.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<Expense>().HasOne<Expense>().WithMany().HasForeignKey(x => x.SourceExpenseId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<Order>().HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<Order>().HasOne<StoreCustomer>().WithMany().HasForeignKey(x => x.StoreCustomerId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<Order>().HasOne<PriceList>().WithMany().HasForeignKey(x => x.PriceListId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<Order>().HasOne<Proposal>().WithMany().HasForeignKey(x => x.ProposalId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<Order>().HasOne<ShippingMethod>().WithMany().HasForeignKey(x => x.ShippingMethodId).OnDelete(DeleteBehavior.SetNull);
+        // Despacho manual: código de la lista fija. El nombre de un transportista propio vive en Shipment → Carrier.
+        // NOT VALID: valida lo nuevo sin revisar filas viejas (staging tiene una copia del nombre de antes de este cambio).
+        modelBuilder.Entity<Order>().ToTable(t => t.HasCheckConstraint("CK_Orders_ShippingCarrier",
+            "\"ShippingCarrier\" IS NULL OR \"ShippingCarrier\" IN ('usps','ups','fedex','dhl','other')"));
+        // Ruta habitual del cliente = ruta fija (plantilla), no la ruta de un día.
+        modelBuilder.Entity<Customer>().HasOne<RouteTemplate>().WithMany().HasForeignKey(x => x.RouteId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<Customer>().HasOne<PriceList>().WithMany().HasForeignKey(x => x.PriceListId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<Invoice>().HasOne<Invoice>().WithMany().HasForeignKey(x => x.ReplacesInvoiceId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<Invoice>().HasOne<Invoice>().WithMany().HasForeignKey(x => x.ReplacedByInvoiceId).OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<ContainerMovement>().HasOne<Delivery>().WithMany().HasForeignKey(x => x.DeliveryId).OnDelete(DeleteBehavior.SetNull);
     }
 }

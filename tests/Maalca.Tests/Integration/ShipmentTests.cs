@@ -59,7 +59,8 @@ public class ShipmentTests(TestDatabase database) : IClassFixture<TestDatabase>
             var order = await db.Orders.SingleAsync(o => o.Id == orderId);
             Assert.Equal(OrderStatus.Fulfilled, order.Status);
             Assert.Equal("shipping", order.FulfillmentType);
-            Assert.Equal("Domex", order.ShippingCarrier);
+            // El pedido guarda el código de la lista fija; el nombre se lee por Shipment → Carrier.
+            Assert.Equal("other", order.ShippingCarrier);
             Assert.Equal("DX-778899", order.TrackingNumber);
         }
 
@@ -68,6 +69,9 @@ public class ShipmentTests(TestDatabase database) : IClassFixture<TestDatabase>
             var tracking = await Orders(db).GetTrackingAsync(token);
             Assert.Equal("shipped", tracking!.DeliveryStatus);
             Assert.Equal("https://domex.test/rastreo?guia=DX-778899", tracking.TrackingUrl);
+            Assert.Equal("Domex", tracking.ShippingCarrier);
+            var list = await Orders(db).GetOrdersAsync(aid);
+            Assert.Equal("Domex", list.Single(o => o.Id == orderId).ShippingCarrier);
             var id = (await new ShipmentService(db).ListAsync(aid, orderId, null, null, null)).Single().Id;
             await new ShipmentService(db).UpdateAsync(aid, id, new UpdateShipmentRequest(Status: "delivered"), "t");
             Assert.Equal("delivered", (await Orders(db).GetTrackingAsync(token))!.DeliveryStatus);
@@ -110,6 +114,52 @@ public class ShipmentTests(TestDatabase database) : IClassFixture<TestDatabase>
         var tracking = await Orders(db).GetTrackingAsync(token);
         Assert.Equal("delivered", tracking!.DeliveryStatus);
         Assert.Equal("Marta Gil", tracking.ReceivedBy);
+    }
+
+    [DbFact]
+    public async Task Links_are_keys_a_bad_carrier_code_is_rejected_and_deleting_the_customer_keeps_the_order()
+    {
+        var (aid, customerId, orderId, _) = await NewOrderAsync();
+        await using (var db = database.NewContext())
+        {
+            var order = await db.Orders.SingleAsync(o => o.Id == orderId);
+            order.ShippingCarrier = "Domex"; // un nombre libre ya no cabe en el código de la lista fija
+            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        }
+        await using (var db = database.NewContext())
+        {
+            var order = await db.Orders.SingleAsync(o => o.Id == orderId);
+            order.PriceListId = Guid.NewGuid(); // lista que no existe: la FK lo rechaza
+            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        }
+        await using (var db = database.NewContext())
+        {
+            await db.Customers.Where(c => c.Id == customerId).ExecuteDeleteAsync();
+            var order = await db.Orders.AsNoTracking().SingleAsync(o => o.Id == orderId);
+            Assert.Null(order.CustomerId); // SetNull: el pedido queda, sin ficha
+        }
+    }
+
+    [DbFact]
+    public async Task A_route_delivery_keeps_who_registered_it_by_member_key()
+    {
+        var (aid, _, orderId, _) = await NewOrderAsync();
+        await using var db = database.NewContext();
+        var map = new UserAffiliateMap
+        {
+            SupabaseUserId = $"chofer-{Guid.NewGuid():N}", Email = "chofer@ejemplo.test", AffiliateId = aid, Role = AffiliateRole.Staff, CreatedAt = DateTime.UtcNow,
+        };
+        db.UserAffiliateMaps.Add(map);
+        await db.SaveChangesAsync();
+        var routes = TestDatabase.Routes(db);
+        var route = await routes.CreateRouteAsync(aid, new UpsertRouteRequest("Ruta Norte", DateOnly.FromDateTime(DateTime.UtcNow)), "t");
+        await routes.AddStopAsync(aid, route.Id, new AddRouteStopRequest(OrderId: orderId), "t");
+        await routes.StartRouteAsync(aid, route.Id, new StartRouteRequest(), "t");
+        var stopId = (await routes.GetRouteAsync(aid, route.Id))!.Stops.Single().Id;
+        await routes.RegisterDeliveryAsync(aid, route.Id, stopId, new RegisterDeliveryRequest(ReceivedBy: "Ana"), map.SupabaseUserId, "Chofer Uno");
+        var delivery = await db.Deliveries.AsNoTracking().SingleAsync(d => d.RouteStopId == stopId);
+        Assert.Equal(map.Id, delivery.RegisteredByMapId);
+        Assert.Equal("Chofer Uno", delivery.RegisteredBy);
     }
 
     private static OrderService Orders(AppDbContext db) => new(

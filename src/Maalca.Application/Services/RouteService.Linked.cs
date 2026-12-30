@@ -256,6 +256,7 @@ public partial class RouteService
         var at = r.DeliveredAt.HasValue ? NormalizeUtc(r.DeliveredAt.Value) : now;
         if (at > now.AddMinutes(5)) throw new ArgumentException("La fecha de la entrega no puede ser futura.");
         var who = actorName ?? actorId;
+        var whoMapId = await PickupRequestService.MapIdAsync(_db, affiliateId, actorId);
         var customerId = stop.CustomerId!.Value;
 
         var delivery = new Delivery
@@ -267,6 +268,7 @@ public partial class RouteService
             ReceivedBy = string.IsNullOrWhiteSpace(r.ReceivedBy) ? null : r.ReceivedBy.Trim(),
             Notes = string.IsNullOrWhiteSpace(r.Notes) ? null : r.Notes.Trim(),
             RegisteredBy = who,
+            RegisteredByMapId = whoMapId,
             IdempotencyKey = key,
         };
         proof.ApplyTo(delivery);

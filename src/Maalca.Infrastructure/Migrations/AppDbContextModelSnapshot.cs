@@ -2349,6 +2349,8 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.HasIndex("CustomerId");
 
+                    b.HasIndex("DeliveryId");
+
                     b.HasIndex("AffiliateId", "IdempotencyKey")
                         .IsUnique()
                         .HasFilter("\"IdempotencyKey\" IS NOT NULL");
@@ -2771,6 +2773,10 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.HasIndex("PossibleDuplicateOfId");
 
+                    b.HasIndex("PriceListId");
+
+                    b.HasIndex("RouteId");
+
                     b.HasIndex("AffiliateId", "EmailKey");
 
                     b.HasIndex("AffiliateId", "PhoneKey");
@@ -2951,6 +2957,9 @@ namespace Maalca.Infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<Guid?>("RegisteredByMapId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("RouteStopId")
                         .HasColumnType("uuid");
 
@@ -2973,7 +2982,13 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.HasIndex("CustomerId");
 
+                    b.HasIndex("InvoiceId");
+
                     b.HasIndex("PaymentConfirmedByMapId");
+
+                    b.HasIndex("PaymentId");
+
+                    b.HasIndex("RegisteredByMapId");
 
                     b.HasIndex("RouteStopId");
 
@@ -3033,6 +3048,8 @@ namespace Maalca.Infrastructure.Migrations
                     b.HasIndex("CargoRateId");
 
                     b.HasIndex("DeliveryId");
+
+                    b.HasIndex("ItemId");
 
                     b.HasIndex("PickupRequestLineId");
 
@@ -4846,6 +4863,10 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.HasIndex("CustomerId");
 
+                    b.HasIndex("ReplacedByInvoiceId");
+
+                    b.HasIndex("ReplacesInvoiceId");
+
                     b.ToTable("Invoices");
                 });
 
@@ -5415,9 +5436,13 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.HasIndex("CustomerId");
 
+                    b.HasIndex("PriceListId");
+
                     b.HasIndex("ProposalId")
                         .IsUnique()
                         .HasFilter("\"ProposalId\" IS NOT NULL");
+
+                    b.HasIndex("ShippingMethodId");
 
                     b.HasIndex("StoreCustomerId");
 
@@ -5426,7 +5451,10 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.HasIndex("AffiliateId", "CreatedAt");
 
-                    b.ToTable("Orders");
+                    b.ToTable("Orders", t =>
+                        {
+                            t.HasCheckConstraint("CK_Orders_ShippingCarrier", "\"ShippingCarrier\" IS NULL OR \"ShippingCarrier\" IN ('usps','ups','fedex','dhl','other')");
+                        });
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.OrderPushSubscription", b =>
@@ -7785,6 +7813,8 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AffiliateId");
+
                     b.HasIndex("RouteStopId", "SortOrder");
 
                     b.ToTable("RouteStopLines");
@@ -7867,6 +7897,8 @@ namespace Maalca.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AffiliateId");
 
                     b.HasIndex("CustomerId");
 
@@ -11605,6 +11637,11 @@ namespace Maalca.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Maalca.Domain.Entities.Delivery", null)
+                        .WithMany()
+                        .HasForeignKey("DeliveryId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Affiliate");
 
                     b.Navigation("Anaquel");
@@ -11668,6 +11705,16 @@ namespace Maalca.Infrastructure.Migrations
                         .HasForeignKey("PossibleDuplicateOfId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("Maalca.Domain.Entities.PriceList", null)
+                        .WithMany()
+                        .HasForeignKey("PriceListId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.RouteTemplate", null)
+                        .WithMany()
+                        .HasForeignKey("RouteId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Affiliate");
                 });
 
@@ -11724,14 +11771,35 @@ namespace Maalca.Infrastructure.Migrations
 
             modelBuilder.Entity("Maalca.Domain.Entities.Delivery", b =>
                 {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", null)
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("Maalca.Domain.Entities.Customer", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Maalca.Domain.Entities.Invoice", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Maalca.Domain.Entities.UserAffiliateMap", "PaymentConfirmedByMap")
                         .WithMany()
                         .HasForeignKey("PaymentConfirmedByMapId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.Payment", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.UserAffiliateMap", null)
+                        .WithMany()
+                        .HasForeignKey("RegisteredByMapId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Maalca.Domain.Entities.RouteStop", "RouteStop")
@@ -11764,6 +11832,11 @@ namespace Maalca.Infrastructure.Migrations
                         .HasForeignKey("DeliveryId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.InventoryItem", null)
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Maalca.Domain.Entities.PickupRequestLine", "PickupRequestLine")
                         .WithMany()
@@ -11800,6 +11873,11 @@ namespace Maalca.Infrastructure.Migrations
                     b.HasOne("Maalca.Domain.Entities.QualityInspection", null)
                         .WithMany()
                         .HasForeignKey("PreDepartureInspectionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.RouteTemplate", null)
+                        .WithMany()
+                        .HasForeignKey("TemplateId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Maalca.Domain.Entities.Vehicle", "Vehicle")
@@ -11881,6 +11959,11 @@ namespace Maalca.Infrastructure.Migrations
                     b.HasOne("Maalca.Domain.Entities.DeliveryRoute", null)
                         .WithMany()
                         .HasForeignKey("RouteId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.Expense", null)
+                        .WithMany()
+                        .HasForeignKey("SourceExpenseId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Maalca.Domain.Entities.Vehicle", null)
@@ -12212,6 +12295,16 @@ namespace Maalca.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Maalca.Domain.Entities.Invoice", null)
+                        .WithMany()
+                        .HasForeignKey("ReplacedByInvoiceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.Invoice", null)
+                        .WithMany()
+                        .HasForeignKey("ReplacesInvoiceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Affiliate");
 
                     b.Navigation("Customer");
@@ -12302,6 +12395,31 @@ namespace Maalca.Infrastructure.Migrations
                         .HasForeignKey("AffiliateId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.PriceList", null)
+                        .WithMany()
+                        .HasForeignKey("PriceListId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.Proposal", null)
+                        .WithMany()
+                        .HasForeignKey("ProposalId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.ShippingMethod", null)
+                        .WithMany()
+                        .HasForeignKey("ShippingMethodId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.StoreCustomer", null)
+                        .WithMany()
+                        .HasForeignKey("StoreCustomerId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Affiliate");
                 });
@@ -12851,6 +12969,12 @@ namespace Maalca.Infrastructure.Migrations
 
             modelBuilder.Entity("Maalca.Domain.Entities.RouteStop", b =>
                 {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", null)
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("Maalca.Domain.Entities.Customer", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId")
@@ -12890,6 +13014,12 @@ namespace Maalca.Infrastructure.Migrations
 
             modelBuilder.Entity("Maalca.Domain.Entities.RouteStopLine", b =>
                 {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", null)
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("Maalca.Domain.Entities.RouteStop", "RouteStop")
                         .WithMany("PlannedLines")
                         .HasForeignKey("RouteStopId")
@@ -12924,6 +13054,12 @@ namespace Maalca.Infrastructure.Migrations
 
             modelBuilder.Entity("Maalca.Domain.Entities.RouteTemplateStop", b =>
                 {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", null)
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("Maalca.Domain.Entities.Customer", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId")
@@ -13452,6 +13588,21 @@ namespace Maalca.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Affiliate");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.VehiclePosition", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", null)
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.DeliveryRoute", null)
+                        .WithMany()
+                        .HasForeignKey("RouteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.WaterMaintenanceLog", b =>

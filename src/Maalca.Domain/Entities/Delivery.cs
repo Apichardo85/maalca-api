@@ -46,6 +46,8 @@ public class Delivery : BaseEntity
     public string? PhotosJson { get; set; }
     public string? Notes { get; set; }
     public string? RegisteredBy { get; set; }
+    /// <summary>Miembro que registró la entrega, por llave. RegisteredBy queda como etiqueta del historial.</summary>
+    public Guid? RegisteredByMapId { get; set; }
     /// <summary>Evita duplicar la entrega si la PWA reintenta con mala señal. Único por negocio.</summary>
     public string? IdempotencyKey { get; set; }
 

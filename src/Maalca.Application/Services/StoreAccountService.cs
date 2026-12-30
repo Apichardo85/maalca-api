@@ -266,6 +266,8 @@ public class StoreAccountService : IStoreAccountService
             .Select(o => new { o.Id, o.CreatedAt, o.Status, o.Total, o.Currency, o.ItemsJson, o.FulfillmentType, o.TrackingToken, o.PriceListName, o.ShippingCarrier, o.TrackingNumber, o.PaymentMethod, o.CollectedAt })
             .ToListAsync();
         var parsed = orders.Select(o => (Order: o, Lines: JsonArrayField.Parse<OrderItemDto>(o.ItemsJson))).ToList();
+        // Transportista propio por la llave Shipment → Carrier; el pedido solo guarda el código de la lista fija.
+        var carrierNames = await ShipmentService.CarrierNamesAsync(_db, orders.Select(o => o.Id).ToList());
 
         // Miniaturas: la foto actual de cada producto (inventario o producto), una sola consulta por tabla.
         var ids = parsed.SelectMany(p => p.Lines).Select(l => Guid.TryParse(l.ItemId, out var g) ? g : Guid.Empty)
@@ -292,7 +294,7 @@ public class StoreAccountService : IStoreAccountService
                 o.FulfillmentType, o.TrackingToken, o.PriceListName,
                 p.Lines.Select(i => new StoreOrderLineDto(i.ItemId, i.Name, i.Qty, i.Price,
                     images.TryGetValue(i.ItemId ?? string.Empty, out var img) ? img : null)).ToList(),
-                o.ShippingCarrier, o.TrackingNumber,
+                carrierNames.TryGetValue(o.Id, out var carrierName) ? carrierName : o.ShippingCarrier, o.TrackingNumber,
                 IsPurchase(o.Status, o.PaymentMethod, o.CollectedAt));
         }).ToList();
     }

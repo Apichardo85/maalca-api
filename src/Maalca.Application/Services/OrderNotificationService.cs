@@ -93,6 +93,7 @@ public class OrderNotificationService : IOrderNotificationService
             var name = order.Affiliate?.Name ?? (await _db.Affiliates.Where(a => a.Id == order.AffiliateId).Select(a => a.Name).FirstOrDefaultAsync()) ?? "";
             int? mins = order.EstimatedReadyAt is { } eta ? Math.Max(1, (int)Math.Ceiling((eta - DateTime.UtcNow).TotalMinutes)) : null;
             var unpaid = order.PaymentMethod is "PayAtPickup" or "PayAtTable" && order.CollectedAt is null;
+            var carrierLabel = kind == "shipped" ? await CarrierLabelAsync(order) : "";
             var total = $"{order.Total.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)} {order.Currency}";
 
             string es, bodyEs, en, bodyEn;
@@ -110,8 +111,8 @@ public class OrderNotificationService : IOrderNotificationService
                     // Un envío no se "recoge": el aviso que vale es "va en camino" (MarkShippedAsync).
                     return;
                 case "shipped":
-                    es = "Tu pedido va en camino 📦"; bodyEs = $"{(order.ShippingCarrier ?? "").ToUpperInvariant()} {order.TrackingNumber} · {name}";
-                    en = "Your order is on its way 📦"; bodyEn = $"{(order.ShippingCarrier ?? "").ToUpperInvariant()} {order.TrackingNumber} · {name}";
+                    es = "Tu pedido va en camino 📦"; bodyEs = $"{carrierLabel} {order.TrackingNumber} · {name}";
+                    en = "Your order is on its way 📦"; bodyEn = $"{carrierLabel} {order.TrackingNumber} · {name}";
                     break;
                 case "ready":
                     es = "¡Tu pedido está listo! 🛍️"; bodyEs = unpaid ? $"Pasa a recogerlo · pagas {total} · {name}" : $"Pasa a recogerlo · {name}";
@@ -166,6 +167,13 @@ public class OrderNotificationService : IOrderNotificationService
 
     public Task NotifyOrderShippedAsync(Order order) => SendAsync(order, "shipped");
 
+    /// <summary>Transportista propio por la llave Shipment → Carrier; si no hay envío, el código de la lista fija.</summary>
+    private async Task<string> CarrierLabelAsync(Order order)
+    {
+        var names = await ShipmentService.CarrierNamesAsync(_db, new[] { order.Id });
+        return names.TryGetValue(order.Id, out var n) ? n : (order.ShippingCarrier ?? "").ToUpperInvariant();
+    }
+
     private async Task SendAsync(Order order, string kind)
     {
         // Aviso al dueño (badge + push): solo cuando entra un pedido (pagado / confirmado), no al cumplirlo.
@@ -201,7 +209,7 @@ public class OrderNotificationService : IOrderNotificationService
                 kind,
                 trackUrl = order.TrackingToken is null ? null : $"{baseUrl.TrimEnd('/')}/t/{order.TrackingToken}",
                 orderId = order.Id.ToString(),
-                carrier = order.ShippingCarrier,
+                carrier = kind == "shipped" ? await CarrierLabelAsync(order) : order.ShippingCarrier,
                 trackingNumber = order.TrackingNumber,
                 businessName = order.Affiliate?.Name ?? "",
                 slug = order.Affiliate?.Slug ?? "",

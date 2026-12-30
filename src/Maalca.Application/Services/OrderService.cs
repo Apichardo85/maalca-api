@@ -647,15 +647,20 @@ public class OrderService : IOrderService
         // Último envío por transportista de cada pedido despachado, por la llave Shipment.OrderId (una sola consulta).
         var shippedIds = orders.Where(o => o.ShippedAt != null).Select(o => o.Id).ToList();
         var shipments = shippedIds.Count == 0
-            ? new Dictionary<Guid, string>()
+            ? new Dictionary<Guid, (string Status, string? Carrier, string? Url)>()
             : (await _db.Shipments.AsNoTracking().Where(x => x.AffiliateId == affiliateId && shippedIds.Contains(x.OrderId))
-                    .Select(x => new { x.OrderId, x.Status, x.ShippedAt }).ToListAsync())
-                .GroupBy(x => x.OrderId).ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.ShippedAt).First().Status);
+                    .Select(x => new { x.OrderId, x.Status, x.ShippedAt, Carrier = x.Carrier!.Name, x.Carrier.TrackingUrlTemplate, x.TrackingNumber }).ToListAsync())
+                .GroupBy(x => x.OrderId).ToDictionary(g => g.Key, g =>
+                {
+                    var last = g.OrderByDescending(x => x.ShippedAt).First();
+                    return (Status: last.Status, Carrier: (string?)last.Carrier, Url: ShipmentService.BuildUrl(last.TrackingUrlTemplate, last.TrackingNumber));
+                });
 
         return orders.Select(o =>
         {
             var dto = ToDto(o, o.CustomerId is { } cid && customers.TryGetValue(cid, out var c) ? c : null);
-            if (shipments.TryGetValue(o.Id, out var shipment)) dto = dto with { ShipmentStatus = shipment };
+            if (shipments.TryGetValue(o.Id, out var shipment))
+                dto = dto with { ShipmentStatus = shipment.Status, ShippingCarrier = shipment.Carrier ?? dto.ShippingCarrier, TrackingUrl = shipment.Url ?? dto.TrackingUrl };
             return o.ProposalId is { } pid && titles.TryGetValue(pid, out var t) ? dto with { ProposalTitle = t } : dto;
         }).ToList();
     }
@@ -766,7 +771,7 @@ public class OrderService : IOrderService
             : order.Status is OrderStatus.Fulfilled or OrderStatus.Canceled
               && (order.UpdatedAt ?? order.CreatedAt) < DateTime.UtcNow.AddHours(-24);
         var payAtVenue = order.PaymentMethod is PayAtPickupMethod or PayAtTableMethod;
-        var (deliveryStatus, deliveredAt, receivedBy, carrierUrl) = await DeliveryStateAsync(order);
+        var (deliveryStatus, deliveredAt, receivedBy, carrierUrl, carrierName) = await DeliveryStateAsync(order);
         return new OrderTrackingDto(
             a.Name, a.Slug, string.IsNullOrWhiteSpace(a.LogoUrl) ? a.Logo : a.LogoUrl, a.PrimaryColor, a.Address, a.WhatsApp,
             order.Status.ToString(), payAtVenue, order.CollectedAt is not null,
@@ -780,7 +785,7 @@ public class OrderService : IOrderService
             ShippingMethodName: order.ShippingMethodName,
             ShippingCost: order.ShippingCost,
             ShipTo: expired ? null : ShipToOf(order),
-            ShippingCarrier: order.ShippingCarrier,
+            ShippingCarrier: carrierName ?? order.ShippingCarrier,
             TrackingNumber: order.TrackingNumber,
             TrackingUrl: carrierUrl ?? ShippingPricing.TrackingUrl(order.ShippingCarrier, order.TrackingNumber),
             ShippedAt: order.ShippedAt,
@@ -794,7 +799,7 @@ public class OrderService : IOrderService
     /// Dónde va la entrega del pedido: por la ruta (parada pendiente en una ruta planificada o en curso, o la entrega
     /// registrada con quién recibió) o por transportista (último paquete, con el enlace de rastreo del negocio).
     /// </summary>
-    private async Task<(string? Status, DateTime? DeliveredAt, string? ReceivedBy, string? CarrierUrl)> DeliveryStateAsync(Order order)
+    private async Task<(string? Status, DateTime? DeliveredAt, string? ReceivedBy, string? CarrierUrl, string? CarrierName)> DeliveryStateAsync(Order order)
     {
         var stop = await _db.RouteStops.AsNoTracking().Include(s => s.Route)
             .Where(s => s.OrderId == order.Id && s.Status != "skipped" && s.Status != "failed")
@@ -804,15 +809,15 @@ public class OrderService : IOrderService
             if (stop.Status == "visited")
             {
                 var d = await _db.Deliveries.AsNoTracking().Where(x => x.RouteStopId == stop.Id).OrderByDescending(x => x.DeliveredAt).FirstOrDefaultAsync();
-                return ("delivered", d?.DeliveredAt ?? stop.VisitedAt, d?.ReceivedBy, null);
+                return ("delivered", d?.DeliveredAt ?? stop.VisitedAt, d?.ReceivedBy, null, null);
             }
-            if (stop.Route?.Status == "in_progress") return ("en_route", null, null, null);
-            if (stop.Route?.Status is "planned" or "loading") return ("scheduled", null, null, null);
+            if (stop.Route?.Status == "in_progress") return ("en_route", null, null, null, null);
+            if (stop.Route?.Status is "planned" or "loading") return ("scheduled", null, null, null, null);
         }
-        var (url, shipmentStatus, shipmentDelivered) = await ShipmentService.LatestForOrderAsync(_db, order.Id);
-        if (shipmentStatus == ShipmentStatuses.Delivered) return ("delivered", shipmentDelivered, null, url);
-        if (shipmentStatus is not null || order.ShippedAt is not null) return ("shipped", null, null, url);
-        return (null, null, null, null);
+        var (url, shipmentStatus, shipmentDelivered, carrierName) = await ShipmentService.LatestForOrderAsync(_db, order.Id);
+        if (shipmentStatus == ShipmentStatuses.Delivered) return ("delivered", shipmentDelivered, null, url, carrierName);
+        if (shipmentStatus is not null || order.ShippedAt is not null) return ("shipped", null, null, url, carrierName);
+        return (null, null, null, null, null);
     }
 
     /// <summary>

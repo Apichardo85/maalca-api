@@ -100,7 +100,8 @@ public class ShipmentService(AppDbContext db, IOrderNotificationService? notific
         var firstTime = order.ShippedAt is null;
         var previous = order.Status;
         order.FulfillmentType ??= OrderService.ShippingFulfillment;
-        order.ShippingCarrier = Cut(carrier.Name, 30);
+        // El pedido guarda solo el código de la lista fija; el transportista propio se lee por Shipment → Carrier.
+        order.ShippingCarrier = "other";
         order.TrackingNumber = number;
         order.ShippedAt ??= now;
         order.Status = OrderStatus.Fulfilled;
@@ -159,11 +160,21 @@ public class ShipmentService(AppDbContext db, IOrderNotificationService? notific
     }
 
     /// <summary>Enlace de rastreo del último paquete de un pedido con transportista del negocio, o null.</summary>
-    public static async Task<(string? Url, string? Status, DateTime? DeliveredAt)> LatestForOrderAsync(AppDbContext db, Guid orderId)
+    public static async Task<(string? Url, string? Status, DateTime? DeliveredAt, string? CarrierName)> LatestForOrderAsync(AppDbContext db, Guid orderId)
     {
         var s = await db.Shipments.AsNoTracking().Include(x => x.Carrier).Where(x => x.OrderId == orderId)
             .OrderByDescending(x => x.ShippedAt).FirstOrDefaultAsync();
-        return s is null ? (null, null, null) : (BuildUrl(s.Carrier?.TrackingUrlTemplate, s.TrackingNumber), s.Status, s.DeliveredAt);
+        return s is null ? (null, null, null, null)
+            : (BuildUrl(s.Carrier?.TrackingUrlTemplate, s.TrackingNumber), s.Status, s.DeliveredAt, s.Carrier?.Name);
+    }
+
+    /// <summary>Nombre del transportista del último envío de cada pedido, por la llave Shipment.OrderId → Carrier.</summary>
+    public static async Task<Dictionary<Guid, string>> CarrierNamesAsync(AppDbContext db, IReadOnlyCollection<Guid> orderIds)
+    {
+        if (orderIds.Count == 0) return new Dictionary<Guid, string>();
+        var rows = await db.Shipments.AsNoTracking().Where(x => orderIds.Contains(x.OrderId) && x.Carrier != null)
+            .Select(x => new { x.OrderId, x.ShippedAt, Name = x.Carrier!.Name }).ToListAsync();
+        return rows.GroupBy(x => x.OrderId).ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.ShippedAt).First().Name);
     }
 
     /// <summary>La plantilla ya se validó https al guardarse; la guía va escapada, así que no puede cambiar el sitio.</summary>
