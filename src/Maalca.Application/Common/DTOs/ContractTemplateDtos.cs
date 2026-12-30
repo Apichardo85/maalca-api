@@ -4,7 +4,9 @@ namespace Maalca.Application.Common.DTOs;
 public record TemplateTagDto(string Key, string LabelEs, string LabelEn);
 
 /// <summary>IsCustom = false cuando el negocio todavía no guardó la suya y se muestra la plantilla base.</summary>
-public record ContractTemplateDto(string Title, string Body, bool IsCustom, IReadOnlyList<TemplateTagDto> Tags);
+/// <param name="UsesLoans">El negocio presta envases o anaqueles (tiene tipos de envase, anaqueles o un contrato con
+/// préstamo). Sin eso, el formulario de contrato y la plantilla por defecto no muestran botellones ni anaqueles.</param>
+public record ContractTemplateDto(string Title, string Body, bool IsCustom, IReadOnlyList<TemplateTagDto> Tags, bool UsesLoans = true);
 
 public record SaveContractTemplateRequest(string Title, string Body);
 

@@ -15,6 +15,7 @@ public interface IStoreAccountService
     Task<StoreMeDto?> JoinAsync(string slug, string supabaseUserId, string email, JoinStoreRequest request);
     Task<IReadOnlyList<MemberPriceDto>?> GetPricesAsync(string slug, string supabaseUserId);
     Task<IReadOnlyList<StoreOrderSummaryDto>?> GetMyOrdersAsync(string slug, string supabaseUserId);
+    Task<IReadOnlyList<StoreProductDocumentsDto>?> GetMyDocumentsAsync(string slug, string supabaseUserId);
     Task<IReadOnlyList<StoreQuoteSummaryDto>?> GetMyQuotesAsync(string slug, string supabaseUserId);
     Task<StoreMeDto?> UpdateMyProfileAsync(string slug, string supabaseUserId, UpdateMyStoreProfileRequest request);
 
@@ -247,6 +248,54 @@ public class StoreAccountService : IStoreAccountService
             return new StoreQuoteSummaryDto(p.Id, p.Title, status, draft ? null : p.Amount, p.Currency, p.Lines,
                 p.CreatedAt, p.SentAt, p.ExpiresAt, draft ? null : p.Token);
         }).ToList();
+    }
+
+    /// <summary>
+    /// Documentos públicos de lo que la cuenta compró (líneas de sus pedidos, por la llave StoreCustomerId) y de los
+    /// equipos que tiene a su nombre (Asset.CustomerId de la ficha enlazada). Todo por llave; nada por texto.
+    /// </summary>
+    public async Task<IReadOnlyList<StoreProductDocumentsDto>?> GetMyDocumentsAsync(string slug, string supabaseUserId)
+    {
+        var (affiliate, _) = await StoreAsync(slug);
+        if (affiliate is null) return null;
+        var account = await _db.StoreCustomers.AsNoTracking()
+            .Where(c => c.AffiliateId == affiliate.Id && c.SupabaseUserId == supabaseUserId)
+            .Select(c => new { c.Id, c.CustomerId }).FirstOrDefaultAsync();
+        if (account is null) return Array.Empty<StoreProductDocumentsDto>();
+        var accountId = (Guid?)account.Id;
+
+        var itemsJson = await _db.Orders.AsNoTracking()
+            .Where(o => o.AffiliateId == affiliate.Id && o.StoreCustomerId == accountId && o.Status != OrderStatus.Canceled)
+            .Select(o => o.ItemsJson).ToListAsync();
+        var ids = itemsJson.SelectMany(j => JsonArrayField.Parse<OrderItemDto>(j))
+            .Select(l => Guid.TryParse(l.ItemId, out var g) ? g : Guid.Empty)
+            .Where(g => g != Guid.Empty).ToHashSet();
+        if (account.CustomerId is { } customerId)
+        {
+            var owned = await _db.Assets.AsNoTracking()
+                .Where(a => a.AffiliateId == affiliate.Id && a.CustomerId == customerId)
+                .Select(a => a.InventoryItemId).Distinct().ToListAsync();
+            ids.UnionWith(owned);
+        }
+        if (ids.Count == 0) return Array.Empty<StoreProductDocumentsDto>();
+
+        var idList = ids.ToList();
+        var docs = await _db.ProductDocuments.AsNoTracking()
+            .Where(d => d.AffiliateId == affiliate.Id && d.IsPublic && idList.Contains(d.InventoryItemId))
+            .OrderBy(d => d.SortOrder).ToListAsync();
+        if (docs.Count == 0) return Array.Empty<StoreProductDocumentsDto>();
+        var withDocs = docs.Select(d => d.InventoryItemId).Distinct().ToList();
+        var names = await _db.InventoryItems.AsNoTracking()
+            .Where(i => i.AffiliateId == affiliate.Id && withDocs.Contains(i.Id))
+            .Select(i => new { i.Id, i.Name, i.NameEn }).ToDictionaryAsync(i => i.Id);
+
+        return docs.GroupBy(d => d.InventoryItemId)
+            .Where(g => names.ContainsKey(g.Key))
+            .Select(g => new StoreProductDocumentsDto(g.Key, names[g.Key].Name, names[g.Key].NameEn,
+                g.Where(d => d.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                 .Select(d => new ProductDocumentDto(d.Id, d.InventoryItemId, d.Kind, d.Name, d.NameEn, d.Url, d.ExpiresAt, d.IsPublic, d.SortOrder, d.IsDemo)).ToList()))
+            .Where(x => x.Documents.Count > 0)
+            .OrderBy(x => x.ProductName).ToList();
     }
 
     public async Task<IReadOnlyList<StoreOrderSummaryDto>?> GetMyOrdersAsync(string slug, string supabaseUserId)

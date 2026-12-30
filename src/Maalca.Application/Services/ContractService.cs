@@ -205,14 +205,44 @@ public class ContractService : IContractService
         "\n" +
         "NOTA: Hemos recibido lo anteriormente mencionado y nos comprometemos a cuidar y a pagar en caso de daños o pérdida del mismo.";
 
+    // Para un negocio que no presta envases ni anaqueles: las mismas condiciones del acuerdo, sin el préstamo.
+    private const string DefaultBodyNoLoans =
+        "Cliente: {{cliente}}\n" +
+        "Cédula o RNC: {{cedula}}\n" +
+        "Teléfono: {{telefono}}\n" +
+        "Dirección: {{direccion}}\n" +
+        "\n" +
+        "Inicio: {{fecha}}\n" +
+        "Frecuencia de entrega: {{frecuencia_entrega}}\n" +
+        "Ciclo de cobro: {{ciclo_cobro}}\n" +
+        "Días de crédito: {{dias_credito}}\n" +
+        "\n" +
+        "{{negocio}} y el cliente acuerdan las condiciones de venta y cobro descritas en este contrato.";
+
+    private static readonly HashSet<string> LoanTags = new(StringComparer.Ordinal) { "anaqueles", "botellones" };
+
+    /// <summary>
+    /// El negocio presta envases o anaqueles: tiene tipos de envase o anaqueles registrados (lo físico que se presta).
+    /// No cuenta un contrato con números de préstamo: el formulario los traía puestos (1 y 4) aunque el negocio no prestara nada.
+    /// </summary>
+    private async Task<bool> UsesLoansAsync(Guid affiliateId) =>
+        await _db.ContainerTypes.AnyAsync(t => t.AffiliateId == affiliateId)
+        || await _db.Anaqueles.AnyAsync(a => a.AffiliateId == affiliateId);
+
+    private async Task<ContractTemplateDto> DefaultTemplateAsync(Guid affiliateId)
+    {
+        var loans = await UsesLoansAsync(affiliateId);
+        return new ContractTemplateDto(DefaultTitle, loans ? DefaultBody : DefaultBodyNoLoans, false, TagList(loans), loans);
+    }
+
     private static readonly Regex TagPattern = new(@"\{\{\s*([A-Za-z0-9_]+)\s*\}\}", RegexOptions.Compiled);
 
     public async Task<ContractTemplateDto> GetTemplateAsync(Guid affiliateId)
     {
         var saved = await _db.ContractTemplates.AsNoTracking().FirstOrDefaultAsync(t => t.AffiliateId == affiliateId);
-        return saved is null
-            ? new ContractTemplateDto(DefaultTitle, DefaultBody, false, TagList())
-            : new ContractTemplateDto(saved.Title, saved.Body, true, TagList());
+        if (saved is null) return await DefaultTemplateAsync(affiliateId);
+        var loans = await UsesLoansAsync(affiliateId);
+        return new ContractTemplateDto(saved.Title, saved.Body, true, TagList(loans), loans);
     }
 
     public async Task<ContractTemplateDto> SaveTemplateAsync(Guid affiliateId, SaveContractTemplateRequest request, string? actorId)
@@ -243,7 +273,8 @@ public class ContractService : IContractService
         template.Title = title;
         template.Body = body;
         await _db.SaveChangesAsync();
-        return new ContractTemplateDto(template.Title, template.Body, true, TagList());
+        var usesLoans = await UsesLoansAsync(affiliateId);
+        return new ContractTemplateDto(template.Title, template.Body, true, TagList(usesLoans), usesLoans);
     }
 
     public async Task<ContractTemplateDto> ResetTemplateAsync(Guid affiliateId)
@@ -254,7 +285,7 @@ public class ContractService : IContractService
             _db.ContractTemplates.Remove(template);
             await _db.SaveChangesAsync();
         }
-        return new ContractTemplateDto(DefaultTitle, DefaultBody, false, TagList());
+        return await DefaultTemplateAsync(affiliateId);
     }
 
     public async Task<ContractDocumentDto?> RenderDocumentAsync(Guid affiliateId, Guid contractId)
@@ -297,7 +328,10 @@ public class ContractService : IContractService
             cu?.Name ?? "");
     }
 
-    private static IReadOnlyList<TemplateTagDto> TagList() => TemplateTags.Select(t => new TemplateTagDto(t.Key, t.Es, t.En)).ToList();
+    // Las etiquetas de préstamo siguen siendo válidas al guardar (una plantilla vieja no se rompe); solo no se ofrecen.
+    private static IReadOnlyList<TemplateTagDto> TagList(bool usesLoans) => TemplateTags
+        .Where(t => usesLoans || !LoanTags.Contains(t.Key))
+        .Select(t => new TemplateTagDto(t.Key, t.Es, t.En)).ToList();
 
     /// <summary>Folio pedido (validando que no exista) o, si no se pidió, el siguiente al más alto: conserva el ancho del cuaderno (0133 → 0134).</summary>
     private async Task<string> ResolveNumberAsync(Guid affiliateId, string? requested, Guid? exceptContractId)

@@ -4603,6 +4603,15 @@ app.MapGet("/api/public/store/{slug}/orders", async (HttpContext ctx, IStoreAcco
     return orders is null ? Results.NotFound() : Results.Ok(orders);
 }).AllowAnonymous();
 
+// Documentos públicos de lo que la cuenta compró o tiene instalado (ficha técnica, registro, certificado, manual).
+app.MapGet("/api/public/store/{slug}/documents", async (HttpContext ctx, IStoreAccountService svc, string slug) =>
+{
+    var sub = StoreUser(ctx);
+    if (string.IsNullOrEmpty(sub)) return Results.Unauthorized();
+    var docs = await svc.GetMyDocumentsAsync(slug, sub);
+    return docs is null ? Results.NotFound() : Results.Ok(docs);
+}).AllowAnonymous();
+
 // Mismo pedido que /api/public/affiliates/{slug}/orders, pero con sesión: el API aplica la lista del cliente.
 app.MapPost("/api/public/store/{slug}/orders", async (HttpContext ctx, IOrderService orderService, string slug, CreateOrderRequest request) =>
 {

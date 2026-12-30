@@ -173,6 +173,9 @@ public record StoreOrderSummaryDto(
 // ImageUrl: foto actual del producto en el catálogo (miniatura en "Mi cuenta"); null si ya no existe o no tiene.
 public record StoreOrderLineDto(string ItemId, string Name, int Qty, decimal UnitPrice, string? ImageUrl = null);
 
+/// <summary>Documentos públicos (ficha técnica, registro, certificado, manual) de un producto que la cuenta compró o tiene instalado.</summary>
+public record StoreProductDocumentsDto(Guid InventoryItemId, string ProductName, string? ProductNameEn, IReadOnlyList<ProductDocumentDto> Documents);
+
 public record StoreCustomerDto(
     Guid Id, string Name, string Email, string? Phone, string? BusinessName, string? TaxId, string? Message,
     string Status, Guid? PriceListId, string? PriceListName, string? Notes, DateTime CreatedAt, DateTime? ApprovedAt,
