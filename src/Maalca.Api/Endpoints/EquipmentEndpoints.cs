@@ -52,6 +52,15 @@ public static class EquipmentEndpoints
         app.MapPut($"{b}/inventory-items/{{itemId:guid}}/equipment", (HttpContext ctx, AppDbContext db, EquipmentService svc, Guid id, Guid itemId, ItemEquipmentSettingsRequest body) =>
             Write(ctx, id, async () => await ModuleOnAsync(db, id) ? Found(await svc.UpdateItemSettingsAsync(id, itemId, body, Actor(ctx))) : ModuleOff()));
 
+        // ── Carga de equipos por CSV (E6): Preview=true valida sin escribir; false lo guarda todo o nada ──
+        app.MapPost($"{b}/equipment-import", (HttpContext ctx, AppDbContext db, EquipmentCsvImport import, Guid id, ImportEquipmentCsvRequest body) =>
+            Write(ctx, id, async () =>
+            {
+                if (!await ModuleOnAsync(db, id)) return ModuleOff();
+                if (body.CsvContent is null || body.CsvContent.Length > 2_000_000) return Invalid("El archivo está vacío o pasa de 2 MB.");
+                return Found(await import.RunAsync(id, body, Actor(ctx)));
+            }));
+
         // ── Ejemplo (demo) de Equipos: lo carga y lo quita el dueño desde la pantalla de Equipos ──
         app.MapGet($"{b}/equipment-demo", (HttpContext ctx, AppDbContext db, EquipmentDemoService svc, Guid id) =>
             Read(ctx, db, id, async () => Results.Ok(await svc.StatusAsync(id))));

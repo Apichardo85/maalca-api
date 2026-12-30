@@ -226,7 +226,7 @@ public class ReceiptCsvImport(AppDbContext db, InventoryUnitService units)
         return null;
     }
 
-    private static decimal? Number(string? value)
+    internal static decimal? Number(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
         var v = value.Trim().TrimStart('$');
@@ -235,7 +235,7 @@ public class ReceiptCsvImport(AppDbContext db, InventoryUnitService units)
         return decimal.TryParse(v, NumberStyles.Number, CultureInfo.InvariantCulture, out var d) ? d : null;
     }
 
-    private static string Normalize(string value)
+    internal static string Normalize(string value)
     {
         var sb = new StringBuilder();
         var space = false;
@@ -249,7 +249,7 @@ public class ReceiptCsvImport(AppDbContext db, InventoryUnitService units)
         return sb.ToString();
     }
 
-    private static string NormalizeHeader(string value)
+    internal static string NormalizeHeader(string value)
     {
         var sb = new StringBuilder();
         foreach (var c in value.Trim().ToLowerInvariant().Normalize(NormalizationForm.FormD))
@@ -257,7 +257,7 @@ public class ReceiptCsvImport(AppDbContext db, InventoryUnitService units)
         return sb.ToString();
     }
 
-    private static List<string> ParseLine(string line, char sep)
+    internal static List<string> ParseLine(string line, char sep)
     {
         var result = new List<string>();
         var current = new StringBuilder();

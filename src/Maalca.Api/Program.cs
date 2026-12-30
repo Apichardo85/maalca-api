@@ -85,6 +85,7 @@ builder.Services.AddScoped<Maalca.Application.Equipment.WorkOrderService>();
 builder.Services.AddScoped<Maalca.Application.Equipment.RentalService>();
 builder.Services.AddScoped<Maalca.Application.Equipment.EquipmentMaintenanceNotifier>();
 builder.Services.AddScoped<Maalca.Application.Equipment.EquipmentDemoService>();
+builder.Services.AddScoped<Maalca.Application.Equipment.EquipmentCsvImport>();
 builder.Services.AddHostedService<Maalca.Api.Workers.InventoryExpiryWorker>();
 // Preventivos de equipos: crea las órdenes que vencen pronto (ver Workers/EquipmentMaintenanceWorker).
 builder.Services.AddHostedService<Maalca.Api.Workers.EquipmentMaintenanceWorker>();
