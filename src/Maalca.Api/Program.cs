@@ -6393,6 +6393,26 @@ using (var scope = app.Services.CreateScope())
         app.Logger.LogError(ex, "No se pudo sembrar el contenido inicial de la home nueva; el API sigue arrancando.");
     }
 
+    // Espacios demo por tipo para la home y los videos: al arrancar SOLO en staging (Railway pone
+    // RAILWAY_ENVIRONMENT_NAME) o si se pide con Platform:SeedDemoSpaces=true. En producción se crean a mano
+    // desde /ops/sitio (botón "Crear espacios demo"). Idempotente por tipo.
+    try
+    {
+        var railwayEnv = Environment.GetEnvironmentVariable("RAILWAY_ENVIRONMENT_NAME");
+        if (string.Equals(railwayEnv, "staging", StringComparison.OrdinalIgnoreCase)
+            || app.Configuration.GetValue<bool>("Platform:SeedDemoSpaces"))
+        {
+            var demos = scope.ServiceProvider.GetRequiredService<Maalca.Application.Services.PlatformDemoSpaceService>();
+            var result = demos.EnsureAsync().GetAwaiter().GetResult();
+            app.Logger.LogWarning("Espacios demo: {Result}", string.Join(", ",
+                result.Select(r => $"{r.BusinessType}={r.Slug}{(r.Created ? " (nuevo)" : "")}{(r.Linked ? " (enlazado)" : "")}")));
+        }
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "No se pudieron crear los espacios demo; el API sigue arrancando.");
+    }
+
     // Seed affiliates and users if DB is empty
     if (!db.Set<Affiliate>().Any())
     {

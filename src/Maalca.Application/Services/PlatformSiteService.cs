@@ -582,7 +582,7 @@ public class PlatformSiteService : IPlatformSiteService
         throw new ArgumentException($"{field} no es válido: {value}.");
     }
 
-    private static void InvalidateCache()
+    internal static void InvalidateCache()
     {
         lock (CacheResetLock)
         {

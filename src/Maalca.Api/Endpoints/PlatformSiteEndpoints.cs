@@ -22,6 +22,7 @@ public static class PlatformSiteEndpoints
             sp.GetRequiredService<IMemoryCache>(),
             sp.GetRequiredService<IPlatformContentService>(),
             sp.GetRequiredService<IConfiguration>()["Supabase:ProjectUrl"]));
+        services.AddScoped<PlatformDemoSpaceService>();
     }
 
     public static void MapPlatformSiteEndpoints(WebApplication app)
@@ -43,6 +44,11 @@ public static class PlatformSiteEndpoints
         ).RequireAuthorization();
 
         // ── Medios ──
+        // Espacios demo por tipo (negocios ficticios con movimiento de ejemplo), enlazados a su pestaña si no
+        // tiene demo. Idempotente: si ya existe el de un tipo, no se duplica. Solo el Owner.
+        app.MapPost("/api/ops/site/demo-spaces", (HttpContext ctx, PlatformDemoSpaceService svc) =>
+            Write(ctx, ownerOnly: true, () => svc.EnsureAsync(ctx.RequestAborted))).RequireAuthorization();
+
         app.MapGet("/api/ops/site/media", async (HttpContext ctx, IPlatformSiteService svc) =>
             IsAdmin(ctx) ? Results.Ok(await svc.ListMediaAsync()) : Results.Forbid()).RequireAuthorization();
         app.MapPost("/api/ops/site/media", (HttpContext ctx, IPlatformSiteService svc, UpsertPlatformMediaRequest request) =>
