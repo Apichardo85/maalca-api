@@ -170,7 +170,7 @@ public static class ModuleCatalog
     /// <summary>
     /// Lo que el negocio TIENE PRENDIDO, sin mirar el plan: null = nunca configurado por un
     /// admin → los módulos que le corresponden por tipo de negocio; "" = explícitamente ninguno;
-    /// lista = esa lista (solo tokens válidos). El plan se aplica encima, en ModuleAccess.
+    /// lista = esa lista (solo tokens válidos y que correspondan a su tipo de negocio). El plan se aplica encima, en ModuleAccess.
     /// </summary>
     public static string[] FilterActive(string? modules, string? businessType = null)
     {
@@ -183,9 +183,12 @@ public static class ModuleCatalog
                 .Select(m => m.Token).ToArray();
         if (modules.Trim().Length == 0) return Array.Empty<string>();
 
+        // Una lista guardada también se filtra por rubro: un token de otro tipo de negocio (ej. "vehicles" de Dealer
+        // guardado en una Tienda) no se activa ni sale en el menú. Las cortesías se suman aparte, en ModuleAccess.
         return modules
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(Whitelist.Contains)
+            .Where(t => string.IsNullOrWhiteSpace(businessType) || IsRelevant(ByToken[t], businessType))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
