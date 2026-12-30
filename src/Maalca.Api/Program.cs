@@ -3442,6 +3442,56 @@ app.MapPost("/api/affiliates/{id:guid}/routes/{routeId:guid}/stops/{stopId:guid}
     catch (InvalidOperationException ex) { return BillingConflict(ex); }
 });
 
+// ── Ruta amarrada: paradas con pedido u orden de servicio, y tripulación. Solo administración (el Staff opera su ruta). ──
+app.MapGet("/api/affiliates/{id:guid}/routes/unrouted", async (HttpContext ctx, IRouteService svc, Guid id) =>
+{
+    if (!IsActiveAffiliate(ctx, id) || IsStaff(ctx)) return Results.Forbid();
+    return Results.Ok(await svc.GetUnroutedAsync(id));
+});
+
+app.MapPost("/api/affiliates/{id:guid}/routes/{routeId:guid}/stops", async (HttpContext ctx, IRouteService svc, Guid id, Guid routeId, AddRouteStopRequest request) =>
+{
+    if (!IsActiveAffiliate(ctx, id) || IsStaff(ctx)) return Results.Forbid();
+    try
+    {
+        var result = await svc.AddStopAsync(id, routeId, request, ctx.User.FindFirst("sub")?.Value);
+        return result is null ? Results.NotFound() : Results.Ok(result);
+    }
+    catch (ArgumentException ex) { return InvalidInput(ex); }
+    catch (InvalidOperationException ex) { return BillingConflict(ex); }
+});
+
+app.MapDelete("/api/affiliates/{id:guid}/routes/{routeId:guid}/stops/{stopId:guid}", async (HttpContext ctx, IRouteService svc, Guid id, Guid routeId, Guid stopId) =>
+{
+    if (!IsActiveAffiliate(ctx, id) || IsStaff(ctx)) return Results.Forbid();
+    try
+    {
+        var result = await svc.RemoveStopAsync(id, routeId, stopId, ctx.User.FindFirst("sub")?.Value);
+        return result is null ? Results.NotFound() : Results.Ok(result);
+    }
+    catch (ArgumentException ex) { return InvalidInput(ex); }
+    catch (InvalidOperationException ex) { return BillingConflict(ex); }
+});
+
+app.MapGet("/api/affiliates/{id:guid}/routes/{routeId:guid}/crew", async (HttpContext ctx, IRouteService svc, Guid id, Guid routeId) =>
+{
+    if (!IsActiveAffiliate(ctx, id) || IsStaff(ctx)) return Results.Forbid();
+    var result = await svc.GetCrewAsync(id, routeId);
+    return result is null ? Results.NotFound() : Results.Ok(result);
+});
+
+app.MapPut("/api/affiliates/{id:guid}/routes/{routeId:guid}/crew", async (HttpContext ctx, IRouteService svc, Guid id, Guid routeId, SetRouteCrewRequest request) =>
+{
+    if (!IsActiveAffiliate(ctx, id) || IsStaff(ctx)) return Results.Forbid();
+    try
+    {
+        var result = await svc.SetCrewAsync(id, routeId, request, ctx.User.FindFirst("sub")?.Value);
+        return result is null ? Results.NotFound() : Results.Ok(result);
+    }
+    catch (ArgumentException ex) { return InvalidInput(ex); }
+    catch (InvalidOperationException ex) { return BillingConflict(ex); }
+});
+
 // ── Modo camión: "llegué"/"salí" por parada y ubicación en vivo desde el teléfono del conductor. ──
 // El Staff solo opera sus rutas (DriverScopeAsync). La posición viaja a /position cada pocos segundos mientras la ruta está en curso.
 app.MapPost("/api/affiliates/{id:guid}/routes/{routeId:guid}/stops/{stopId:guid}/arrive", async (HttpContext ctx, IRouteService routes, IRouteTrackingService svc, Guid id, Guid routeId, Guid stopId, ArriveStopRequest request) =>

@@ -40,6 +40,10 @@ public class Delivery : BaseEntity
     public Guid? PaymentConfirmedByMapId { get; set; }
     /// <summary>Quién recibió en el cliente (nombre), como constancia.</summary>
     public string? ReceivedBy { get; set; }
+    /// <summary>Prueba de entrega: nombre de quien firma, imagen de la firma (https) y fotos (JSON de enlaces https, máx. 10).</summary>
+    public string? SignedByName { get; set; }
+    public string? SignatureUrl { get; set; }
+    public string? PhotosJson { get; set; }
     public string? Notes { get; set; }
     public string? RegisteredBy { get; set; }
     /// <summary>Evita duplicar la entrega si la PWA reintenta con mala señal. Único por negocio.</summary>

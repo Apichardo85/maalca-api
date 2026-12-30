@@ -1615,7 +1615,20 @@ public class TeamService : ITeamService
     {
         var member = await _context.TeamMembers.FirstOrDefaultAsync(t => t.Id == id && t.AffiliateId == affiliateId);
         if (member == null) return false;
-        _context.TeamMembers.Remove(member);
+        // Con historia (rutas, vehículo, plantilla, tripulación, ponche u órdenes de servicio) se desactiva en vez de
+        // borrarse: borrarlo se llevaría su ponche en cascada y el costo de sus rutas. Sin historia, se borra como antes.
+        var hasHistory = await _context.DeliveryRoutes.AnyAsync(r => r.DriverId == id)
+            || await _context.Vehicles.AnyAsync(v => v.DriverId == id)
+            || await _context.RouteTemplates.AnyAsync(t => t.DriverId == id)
+            || await _context.RouteCrewMembers.AnyAsync(c => c.TeamMemberId == id)
+            || await _context.TimeEntries.AnyAsync(e => e.TeamMemberId == id)
+            || await _context.WorkOrders.AnyAsync(w => w.AssignedTeamMemberId == id || w.DoneByTeamMemberId == id);
+        if (hasHistory)
+        {
+            member.IsActive = false;
+            member.UpdatedAt = DateTime.UtcNow;
+        }
+        else _context.TeamMembers.Remove(member);
         await _context.SaveChangesAsync();
         return true;
     }

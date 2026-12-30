@@ -34,4 +34,13 @@ public interface IRouteService
     Task<IReadOnlyList<RouteDto>> GetMyRoutesAsync(Guid affiliateId, Guid driverId, DateOnly? date);
     /// <summary>Paquete completo de una ruta para trabajarla desde el celular. Null si no existe o no es del conductor.</summary>
     Task<DriverSheetDto?> GetDriverSheetAsync(Guid affiliateId, Guid routeId, Guid? restrictDriverId = null);
+
+    // ── Ruta amarrada (R1): paradas con pedido u orden de servicio, y tripulación ──
+    /// <summary>Pedidos aceptados por entregar con flota propia y órdenes de servicio abiertas que no están en una parada pendiente.</summary>
+    Task<UnroutedDto> GetUnroutedAsync(Guid affiliateId);
+    Task<RouteDto?> AddStopAsync(Guid affiliateId, Guid routeId, AddRouteStopRequest request, string? actorId);
+    /// <summary>Quita una parada pendiente con pedido u orden de servicio (las de cliente suelto se manejan con la lista de la ruta).</summary>
+    Task<RouteDto?> RemoveStopAsync(Guid affiliateId, Guid routeId, Guid stopId, string? actorId);
+    Task<IReadOnlyList<RouteCrewMemberDto>?> GetCrewAsync(Guid affiliateId, Guid routeId);
+    Task<RouteDto?> SetCrewAsync(Guid affiliateId, Guid routeId, SetRouteCrewRequest request, string? actorId);
 }

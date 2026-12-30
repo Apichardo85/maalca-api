@@ -1272,6 +1272,9 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<Guid?>("CustomerSiteId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("DeliveryId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("InvoiceId")
                         .HasColumnType("uuid");
 
@@ -1306,6 +1309,8 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.HasIndex("CustomerSiteId");
 
+                    b.HasIndex("DeliveryId");
+
                     b.HasIndex("InvoiceId");
 
                     b.HasIndex("OrderId");
@@ -1316,9 +1321,9 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.ToTable("AssetEvents", t =>
                         {
-                            t.HasCheckConstraint("CK_AssetEvent_OneSource", "num_nonnulls(\"OrderId\", \"InvoiceId\", \"WorkOrderId\", \"AssetRentalId\") <= 1");
+                            t.HasCheckConstraint("CK_AssetEvent_OneSource", "num_nonnulls(\"OrderId\", \"InvoiceId\", \"WorkOrderId\", \"AssetRentalId\", \"DeliveryId\") <= 1");
 
-                            t.HasCheckConstraint("CK_AssetEvent_Type", "\"Type\" IN ('received', 'sold', 'returned', 'assigned', 'moved', 'installed', 'retired', 'note', 'serviced', 'rented')");
+                            t.HasCheckConstraint("CK_AssetEvent_Type", "\"Type\" IN ('received', 'sold', 'returned', 'assigned', 'moved', 'installed', 'retired', 'note', 'serviced', 'rented', 'delivered')");
                         });
                 });
 
@@ -2850,6 +2855,9 @@ namespace Maalca.Infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<string>("PhotosJson")
+                        .HasColumnType("text");
+
                     b.Property<string>("ReceivedBy")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
@@ -2860,6 +2868,14 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.Property<Guid>("RouteStopId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("SignatureUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("SignedByName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
 
                     b.Property<decimal?>("Surcharge")
                         .HasPrecision(18, 2)
@@ -2889,6 +2905,9 @@ namespace Maalca.Infrastructure.Migrations
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AssetId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid?>("CargoRateId")
@@ -2923,6 +2942,8 @@ namespace Maalca.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AssetId");
 
                     b.HasIndex("CargoRateId");
 
@@ -3007,6 +3028,8 @@ namespace Maalca.Infrastructure.Migrations
                         .HasColumnType("time without time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DriverId");
 
                     b.HasIndex("PickupZoneId");
 
@@ -7396,6 +7419,47 @@ namespace Maalca.Infrastructure.Migrations
                     b.ToTable("RecipeIngredients");
                 });
 
+            modelBuilder.Entity("Maalca.Domain.Entities.RouteCrewMember", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AffiliateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("RouteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TeamMemberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TeamMemberId");
+
+                    b.HasIndex("AffiliateId", "TeamMemberId");
+
+                    b.HasIndex("RouteId", "TeamMemberId")
+                        .IsUnique();
+
+                    b.ToTable("RouteCrewMembers", t =>
+                        {
+                            t.HasCheckConstraint("CK_RouteCrewMember_Role", "\"Role\" IN ('driver', 'technician', 'helper')");
+                        });
+                });
+
             modelBuilder.Entity("Maalca.Domain.Entities.RouteStop", b =>
                 {
                     b.Property<Guid>("Id")
@@ -7435,6 +7499,9 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<string>("Notes")
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("OrderId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("PickupRequestId")
                         .HasColumnType("uuid");
 
@@ -7462,11 +7529,24 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<DateTime?>("VisitedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("WorkOrderId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CustomerId");
 
+                    b.HasIndex("OrderId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_RouteStops_OrderId_Pending")
+                        .HasFilter("\"OrderId\" IS NOT NULL AND \"Status\" = 'pending'");
+
                     b.HasIndex("PickupRequestId");
+
+                    b.HasIndex("WorkOrderId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_RouteStops_WorkOrderId_Pending")
+                        .HasFilter("\"WorkOrderId\" IS NOT NULL AND \"Status\" = 'pending'");
 
                     b.HasIndex("AffiliateId", "CustomerId");
 
@@ -7476,7 +7556,7 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.ToTable("RouteStops", t =>
                         {
-                            t.HasCheckConstraint("CK_RouteStop_KindSubject", "(\"Kind\" = 'delivery' AND \"CustomerId\" IS NOT NULL AND \"PickupRequestId\" IS NULL) OR (\"Kind\" = 'pickup' AND \"PickupRequestId\" IS NOT NULL AND \"CustomerId\" IS NULL)");
+                            t.HasCheckConstraint("CK_RouteStop_KindSubject", "(\"Kind\" = 'delivery' AND \"CustomerId\" IS NOT NULL AND \"PickupRequestId\" IS NULL AND \"WorkOrderId\" IS NULL) OR (\"Kind\" = 'pickup' AND \"PickupRequestId\" IS NOT NULL AND \"CustomerId\" IS NULL AND \"OrderId\" IS NULL AND \"WorkOrderId\" IS NULL) OR (\"Kind\" = 'service' AND \"WorkOrderId\" IS NOT NULL AND \"CustomerId\" IS NOT NULL AND \"PickupRequestId\" IS NULL AND \"OrderId\" IS NULL)");
                         });
                 });
 
@@ -7565,6 +7645,8 @@ namespace Maalca.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AffiliateId");
+
+                    b.HasIndex("DriverId");
 
                     b.HasIndex("VehicleId");
 
@@ -9297,6 +9379,8 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("DriverId");
+
                     b.HasIndex("AffiliateId", "Plate");
 
                     b.ToTable("Vehicles");
@@ -10890,6 +10974,11 @@ namespace Maalca.Infrastructure.Migrations
                         .HasForeignKey("CustomerSiteId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("Maalca.Domain.Entities.Delivery", null)
+                        .WithMany()
+                        .HasForeignKey("DeliveryId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Maalca.Domain.Entities.Invoice", null)
                         .WithMany()
                         .HasForeignKey("InvoiceId")
@@ -11268,6 +11357,11 @@ namespace Maalca.Infrastructure.Migrations
 
             modelBuilder.Entity("Maalca.Domain.Entities.DeliveryItem", b =>
                 {
+                    b.HasOne("Maalca.Domain.Entities.Asset", "Asset")
+                        .WithMany()
+                        .HasForeignKey("AssetId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Maalca.Domain.Entities.CargoRate", "CargoRate")
                         .WithMany()
                         .HasForeignKey("CargoRateId")
@@ -11284,6 +11378,8 @@ namespace Maalca.Infrastructure.Migrations
                         .HasForeignKey("PickupRequestLineId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.Navigation("Asset");
+
                     b.Navigation("CargoRate");
 
                     b.Navigation("Delivery");
@@ -11298,6 +11394,11 @@ namespace Maalca.Infrastructure.Migrations
                         .HasForeignKey("AffiliateId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.TeamMember", null)
+                        .WithMany()
+                        .HasForeignKey("DriverId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Maalca.Domain.Entities.ServiceZone", "PickupZone")
                         .WithMany()
@@ -12278,12 +12379,42 @@ namespace Maalca.Infrastructure.Migrations
                     b.Navigation("Recipe");
                 });
 
+            modelBuilder.Entity("Maalca.Domain.Entities.RouteCrewMember", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", null)
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.DeliveryRoute", "Route")
+                        .WithMany("Crew")
+                        .HasForeignKey("RouteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.TeamMember", "TeamMember")
+                        .WithMany()
+                        .HasForeignKey("TeamMemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Route");
+
+                    b.Navigation("TeamMember");
+                });
+
             modelBuilder.Entity("Maalca.Domain.Entities.RouteStop", b =>
                 {
                     b.HasOne("Maalca.Domain.Entities.Customer", "Customer")
                         .WithMany()
                         .HasForeignKey("CustomerId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Maalca.Domain.Entities.Order", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Maalca.Domain.Entities.PickupRequest", "PickupRequest")
                         .WithMany()
@@ -12296,11 +12427,20 @@ namespace Maalca.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Maalca.Domain.Entities.WorkOrder", "WorkOrder")
+                        .WithMany()
+                        .HasForeignKey("WorkOrderId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.Navigation("Customer");
+
+                    b.Navigation("Order");
 
                     b.Navigation("PickupRequest");
 
                     b.Navigation("Route");
+
+                    b.Navigation("WorkOrder");
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.RouteStopLine", b =>
@@ -12321,6 +12461,11 @@ namespace Maalca.Infrastructure.Migrations
                         .HasForeignKey("AffiliateId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.TeamMember", null)
+                        .WithMany()
+                        .HasForeignKey("DriverId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Maalca.Domain.Entities.Vehicle", "Vehicle")
                         .WithMany()
@@ -12763,6 +12908,11 @@ namespace Maalca.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Maalca.Domain.Entities.TeamMember", null)
+                        .WithMany()
+                        .HasForeignKey("DriverId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Affiliate");
                 });
 
@@ -13084,6 +13234,8 @@ namespace Maalca.Infrastructure.Migrations
 
             modelBuilder.Entity("Maalca.Domain.Entities.DeliveryRoute", b =>
                 {
+                    b.Navigation("Crew");
+
                     b.Navigation("Stops");
                 });
 

@@ -235,8 +235,14 @@ public partial class RouteService
             return new RouteStopDto(s.Id, null, p.SenderName, phone, p.SenderAddress, s.SortOrder, s.Status, s.VisitedAt, s.Notes,
                 s.ArrivedAt, s.DepartedAt, null, null, s.Kind, p.Id, p.Code);
         }
-        return new RouteStopDto(s.Id, s.CustomerId, c?.Name ?? "—", c?.Phone, c?.Address, s.SortOrder, s.Status, s.VisitedAt, s.Notes,
-            s.ArrivedAt, s.DepartedAt, c?.GpsLat, c?.GpsLng, s.Kind);
+        // Parada de servicio: la sede de la orden manda en la dirección y el punto (equipo instalado en una sucursal).
+        var site = s.WorkOrder?.CustomerSite;
+        return new RouteStopDto(s.Id, s.CustomerId, c?.Name ?? "—", site?.ContactPhone ?? c?.Phone, site?.Address ?? c?.Address,
+            s.SortOrder, s.Status, s.VisitedAt, s.Notes,
+            s.ArrivedAt, s.DepartedAt, site?.GpsLat ?? c?.GpsLat, site?.GpsLng ?? c?.GpsLng, s.Kind,
+            OrderId: s.OrderId, OrderCode: s.OrderId is { } oid ? oid.ToString("N")[..8].ToUpperInvariant() : null,
+            WorkOrderId: s.WorkOrderId, WorkOrderType: s.WorkOrder?.Type, WorkOrderStatus: s.WorkOrder?.Status,
+            WorkOrderTitle: s.WorkOrder?.Title, SiteName: site?.Name);
     }
 
     /// <summary>Lo declarado y lo registrado de cada recogida, más el tarifario y las formas de cobro, para la hoja del chofer.</summary>

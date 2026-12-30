@@ -3,7 +3,8 @@ using Maalca.Domain.Common;
 namespace Maalca.Domain.Entities;
 
 /// <summary>
-/// Una parada de la ruta, en cierto orden: un cliente a visitar ("delivery") o una solicitud a recoger ("pickup").
+/// Una parada de la ruta, en cierto orden: un cliente a visitar ("delivery", con o sin pedido), una solicitud a recoger
+/// ("pickup") o una orden de servicio ("service").
 /// El check CK_RouteStop_KindSubject exige en la base exactamente la FK que pide Kind.
 /// </summary>
 public class RouteStop : BaseEntity
@@ -14,6 +15,10 @@ public class RouteStop : BaseEntity
     public Guid? CustomerId { get; set; }
     /// <summary>Solo en "pickup".</summary>
     public Guid? PickupRequestId { get; set; }
+    /// <summary>Entrega de un pedido con flota propia ("delivery"): el pedido ya descontó existencia al cobrarse.</summary>
+    public Guid? OrderId { get; set; }
+    /// <summary>Solo en "service": la orden de servicio de Equipos (instalación, preventivo, retiro, entrega de renta).</summary>
+    public Guid? WorkOrderId { get; set; }
     public int SortOrder { get; set; }
     /// <summary>"pending" | "visited" | "skipped" | "failed".</summary>
     public string Status { get; set; } = "pending";
@@ -41,6 +46,8 @@ public class RouteStop : BaseEntity
     public DeliveryRoute? Route { get; set; }
     public Customer? Customer { get; set; }
     public PickupRequest? PickupRequest { get; set; }
+    public Order? Order { get; set; }
+    public WorkOrder? WorkOrder { get; set; }
     /// <summary>Sin uso: lo declarado vive en PickupRequestLine; copiarlo a la parada crearía una segunda verdad.</summary>
     [Obsolete("Sin uso. Lo declarado vive en PickupRequest.Lines.")]
     public ICollection<RouteStopLine> PlannedLines { get; set; } = new List<RouteStopLine>();
@@ -50,4 +57,6 @@ public static class RouteStopKinds
 {
     public const string Delivery = "delivery";
     public const string Pickup = "pickup";
+    /// <summary>Visita de servicio: se atiende terminando su orden de servicio, no registrando una entrega.</summary>
+    public const string Service = "service";
 }

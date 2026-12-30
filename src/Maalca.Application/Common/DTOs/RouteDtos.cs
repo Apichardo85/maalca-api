@@ -12,14 +12,38 @@ public record RouteStopDto(
     Guid Id, Guid? CustomerId, string CustomerName, string? CustomerPhone, string? CustomerAddress,
     int SortOrder, string Status, DateTime? VisitedAt, string? Notes,
     DateTime? ArrivedAt = null, DateTime? DepartedAt = null, decimal? CustomerLat = null, decimal? CustomerLng = null,
-    string Kind = "delivery", Guid? PickupRequestId = null, int? PickupCode = null);
+    string Kind = "delivery", Guid? PickupRequestId = null, int? PickupCode = null,
+    Guid? OrderId = null, string? OrderCode = null,
+    Guid? WorkOrderId = null, string? WorkOrderType = null, string? WorkOrderStatus = null, string? WorkOrderTitle = null,
+    string? SiteName = null);
 
 public record RouteDto(
     Guid Id, string Name, DateOnly RouteDate,
     Guid? VehicleId, string? VehiclePlate, Guid? DriverId, string? DriverName,
     string Status, int? LoadedFull, DateTime? DepartedAt, DateTime? ClosedAt, string? Notes,
     int StopsTotal, int StopsDone,
-    IReadOnlyList<RouteStopDto> Stops);
+    IReadOnlyList<RouteStopDto> Stops,
+    IReadOnlyList<RouteCrewMemberDto>? Crew = null);
+
+/// <summary>Quién va en la ruta. El chofer aparece con Role "driver" y es el mismo DriverId de la ruta.</summary>
+public record RouteCrewMemberDto(Guid TeamMemberId, string Name, string Role);
+
+public record RouteCrewInput(Guid TeamMemberId, string Role);
+
+/// <summary>Reemplaza la tripulación. A lo sumo un "driver": si viene, pasa a ser el DriverId de la ruta.</summary>
+public record SetRouteCrewRequest(IReadOnlyList<RouteCrewInput> Members);
+
+/// <summary>Agrega una parada ligada: un pedido (entrega con flota propia) o una orden de servicio. Exactamente uno.</summary>
+public record AddRouteStopRequest(Guid? OrderId = null, Guid? WorkOrderId = null);
+
+/// <summary>Lo que falta por rutear: pedidos aceptados para entregar con flota propia y órdenes de servicio abiertas.</summary>
+public record UnroutedDto(IReadOnlyList<UnroutedOrderDto> Orders, IReadOnlyList<UnroutedWorkOrderDto> WorkOrders);
+
+public record UnroutedOrderDto(Guid Id, string Code, Guid CustomerId, string CustomerName, string? Address,
+    decimal Total, string Currency, string Status, DateTime CreatedAt, DateOnly? ScheduledFor, string? FulfillmentType);
+
+public record UnroutedWorkOrderDto(Guid Id, string Type, string Status, string? Title, Guid CustomerId, string CustomerName,
+    Guid? CustomerSiteId, string? SiteName, string? Address, DateOnly? ScheduledFor, Guid? AssignedTeamMemberId);
 
 /// <summary>CustomerIds = paradas en el orden de visita. En una actualización reemplaza las paradas (solo si la ruta aún no salió).</summary>
 public record UpsertRouteRequest(
@@ -54,16 +78,20 @@ public record RegisterDeliveryRequest(
     DateTime? DeliveredAt = null,
     string? IdempotencyKey = null,
     string? PaymentReference = null,
-    string? PaymentProofPath = null);
+    string? PaymentProofPath = null,
+    string? SignedByName = null,
+    string? SignatureUrl = null,
+    IReadOnlyList<string>? Photos = null);
 
 public record DeliveryItemDto(Guid? ItemId, string Description, decimal Quantity, decimal UnitPrice, decimal LineTotal,
-    Guid? CargoRateId = null, Guid? PickupRequestLineId = null);
+    Guid? CargoRateId = null, Guid? PickupRequestLineId = null, Guid? AssetId = null);
 
 public record DeliveryDto(
     Guid Id, Guid RouteStopId, Guid? CustomerId, DateTime DeliveredAt,
     IReadOnlyList<DeliveryItemDto> Items, decimal Total,
     Guid? PaymentId, decimal? PaymentAmount, string? ReceivedBy, string? Notes,
-    Guid? InvoiceId = null, string? InvoiceNumber = null);
+    Guid? InvoiceId = null, string? InvoiceNumber = null,
+    string? SignedByName = null, string? SignatureUrl = null, IReadOnlyList<string>? Photos = null, Guid? OrderId = null);
 
 public record RegisterDeliveryResultDto(DeliveryDto Delivery, bool Duplicate, CustomerContainerBalanceDto? Balance, PickupResultDto? Pickup = null);
 

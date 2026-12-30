@@ -12,7 +12,7 @@ public class DeliveryRoute : AuditableEntity
     public string Name { get; set; } = string.Empty;
     public DateOnly RouteDate { get; set; }
     public Guid? VehicleId { get; set; }
-    /// <summary>Conductor de esta ruta (<see cref="TeamMember"/>); por defecto el del vehículo. Sin FK, igual que en Vehicle.</summary>
+    /// <summary>Conductor de esta ruta (<see cref="TeamMember"/>); por defecto el del vehículo. Llave a TeamMembers, SET NULL al borrarlo.</summary>
     public Guid? DriverId { get; set; }
     /// <summary>"planned" | "loading" | "in_progress" | "completed" | "cancelled".</summary>
     public string Status { get; set; } = "planned";
@@ -35,4 +35,27 @@ public class DeliveryRoute : AuditableEntity
     public ServiceZone? PickupZone { get; set; }
     public Vehicle? Vehicle { get; set; }
     public ICollection<RouteStop> Stops { get; set; } = new List<RouteStop>();
+    /// <summary>Quién más va en la ruta: técnico y ayudante (y el chofer, igual a DriverId).</summary>
+    public ICollection<RouteCrewMember> Crew { get; set; } = new List<RouteCrewMember>();
+}
+
+/// <summary>Miembro del equipo que va en una ruta, con su papel. Único por (ruta, miembro).</summary>
+public class RouteCrewMember : BaseEntity
+{
+    public Guid AffiliateId { get; set; }
+    public Guid RouteId { get; set; }
+    public Guid TeamMemberId { get; set; }
+    /// <summary>"driver" | "technician" | "helper".</summary>
+    public string Role { get; set; } = RouteCrewRoles.Helper;
+
+    public DeliveryRoute? Route { get; set; }
+    public TeamMember? TeamMember { get; set; }
+}
+
+public static class RouteCrewRoles
+{
+    public const string Driver = "driver";
+    public const string Technician = "technician";
+    public const string Helper = "helper";
+    public static bool IsValid(string? v) => v is Driver or Technician or Helper;
 }

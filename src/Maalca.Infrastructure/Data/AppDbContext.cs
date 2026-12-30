@@ -171,6 +171,7 @@ public class AppDbContext : DbContext
     public DbSet<NotificationSubscription> NotificationSubscriptions => Set<NotificationSubscription>();
     public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
     public DbSet<RouteTemplate> RouteTemplates => Set<RouteTemplate>();
+    public DbSet<RouteCrewMember> RouteCrewMembers => Set<RouteCrewMember>();
     public DbSet<RouteTemplateStop> RouteTemplateStops => Set<RouteTemplateStop>();
     public DbSet<VehiclePosition> VehiclePositions => Set<VehiclePosition>();
     public DbSet<Delivery> Deliveries => Set<Delivery>();
@@ -1890,12 +1891,13 @@ public class AppDbContext : DbContext
             entity.HasOne<Invoice>().WithMany().HasForeignKey(e => e.InvoiceId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne<WorkOrder>().WithMany().HasForeignKey(e => e.WorkOrderId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne<AssetRental>().WithMany().HasForeignKey(e => e.AssetRentalId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<Delivery>().WithMany().HasForeignKey(e => e.DeliveryId).OnDelete(DeleteBehavior.SetNull);
             entity.HasIndex(e => new { e.AssetId, e.OccurredAt });
             entity.ToTable(t =>
             {
                 t.HasCheckConstraint("CK_AssetEvent_Type",
-                    "\"Type\" IN ('received', 'sold', 'returned', 'assigned', 'moved', 'installed', 'retired', 'note', 'serviced', 'rented')");
-                t.HasCheckConstraint("CK_AssetEvent_OneSource", "num_nonnulls(\"OrderId\", \"InvoiceId\", \"WorkOrderId\", \"AssetRentalId\") <= 1");
+                    "\"Type\" IN ('received', 'sold', 'returned', 'assigned', 'moved', 'installed', 'retired', 'note', 'serviced', 'rented', 'delivered')");
+                t.HasCheckConstraint("CK_AssetEvent_OneSource", "num_nonnulls(\"OrderId\", \"InvoiceId\", \"WorkOrderId\", \"AssetRentalId\", \"DeliveryId\") <= 1");
             });
         });
 
@@ -2364,6 +2366,7 @@ public class AppDbContext : DbContext
                   .HasForeignKey(e => e.AffiliateId)
                   .OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(e => new { e.AffiliateId, e.Plate });
+            entity.HasOne<TeamMember>().WithMany().HasForeignKey(e => e.DriverId).OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<DeliveryRoute>(entity =>
@@ -2393,6 +2396,20 @@ public class AppDbContext : DbContext
             entity.HasIndex(e => new { e.AffiliateId, e.PublicCode })
                   .IsUnique()
                   .HasFilter("\"PublicCode\" IS NOT NULL");
+            entity.HasOne<TeamMember>().WithMany().HasForeignKey(e => e.DriverId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // RouteCrewMember -- quién va en la ruta (chofer, técnico, ayudante), llave con llave.
+        modelBuilder.Entity<RouteCrewMember>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Role).HasMaxLength(20).IsRequired();
+            entity.HasOne(e => e.Route).WithMany(r => r.Crew).HasForeignKey(e => e.RouteId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.TeamMember).WithMany().HasForeignKey(e => e.TeamMemberId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.RouteId, e.TeamMemberId }).IsUnique();
+            entity.HasIndex(e => new { e.AffiliateId, e.TeamMemberId });
+            entity.ToTable(t => t.HasCheckConstraint("CK_RouteCrewMember_Role", "\"Role\" IN ('driver', 'technician', 'helper')"));
         });
 
         // RouteTemplate -- ruta fija que genera una DeliveryRoute cada día marcado.
@@ -2409,6 +2426,7 @@ public class AppDbContext : DbContext
                   .HasForeignKey(e => e.VehicleId)
                   .OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(e => e.AffiliateId);
+            entity.HasOne<TeamMember>().WithMany().HasForeignKey(e => e.DriverId).OnDelete(DeleteBehavior.SetNull);
         });
 
         modelBuilder.Entity<RouteTemplateStop>(entity =>
@@ -2456,9 +2474,19 @@ public class AppDbContext : DbContext
                   .WithMany()
                   .HasForeignKey(e => e.PickupRequestId)
                   .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.Order).WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.WorkOrder).WithMany().HasForeignKey(e => e.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
+            // Un pedido o una orden de servicio, en una sola parada pendiente a la vez (no se rutea dos veces).
+            entity.HasIndex(e => e.OrderId).IsUnique().HasFilter("\"OrderId\" IS NOT NULL AND \"Status\" = 'pending'")
+                  .HasDatabaseName("IX_RouteStops_OrderId_Pending");
+            entity.HasIndex(e => e.WorkOrderId).IsUnique().HasFilter("\"WorkOrderId\" IS NOT NULL AND \"Status\" = 'pending'")
+                  .HasDatabaseName("IX_RouteStops_WorkOrderId_Pending");
+            // Lo que ya pasaba sigue pasando: entrega con cliente (pedido opcional), recogida con su solicitud; y ahora
+            // servicio con su orden y su cliente.
             entity.ToTable(t => t.HasCheckConstraint("CK_RouteStop_KindSubject",
-                "(\"Kind\" = 'delivery' AND \"CustomerId\" IS NOT NULL AND \"PickupRequestId\" IS NULL) OR "
-                + "(\"Kind\" = 'pickup' AND \"PickupRequestId\" IS NOT NULL AND \"CustomerId\" IS NULL)"));
+                "(\"Kind\" = 'delivery' AND \"CustomerId\" IS NOT NULL AND \"PickupRequestId\" IS NULL AND \"WorkOrderId\" IS NULL) OR "
+                + "(\"Kind\" = 'pickup' AND \"PickupRequestId\" IS NOT NULL AND \"CustomerId\" IS NULL AND \"OrderId\" IS NULL AND \"WorkOrderId\" IS NULL) OR "
+                + "(\"Kind\" = 'service' AND \"WorkOrderId\" IS NOT NULL AND \"CustomerId\" IS NOT NULL AND \"PickupRequestId\" IS NULL AND \"OrderId\" IS NULL)"));
 #pragma warning disable CS0618 // Sin uso, pero siguen en la base hasta el despliegue de limpieza.
             entity.Property(e => e.SubjectType).HasMaxLength(40);
             entity.HasIndex(e => new { e.AffiliateId, e.SubjectType, e.SubjectId });
@@ -2489,6 +2517,8 @@ public class AppDbContext : DbContext
             entity.Property(e => e.Surcharge).HasPrecision(18, 2);
             entity.Property(e => e.PaymentReference).HasMaxLength(100);
             entity.Property(e => e.PaymentProofPath).HasMaxLength(500);
+            entity.Property(e => e.SignedByName).HasMaxLength(120);
+            entity.Property(e => e.SignatureUrl).HasMaxLength(500);
             entity.HasOne(e => e.PaymentConfirmedByMap).WithMany().HasForeignKey(e => e.PaymentConfirmedByMapId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne(e => e.RouteStop)
                   .WithMany()
@@ -2523,6 +2553,7 @@ public class AppDbContext : DbContext
                   .WithMany()
                   .HasForeignKey(e => e.PickupRequestLineId)
                   .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.Asset).WithMany().HasForeignKey(e => e.AssetId).OnDelete(DeleteBehavior.SetNull);
         });
 
         // ── Embarques (etapa 1) ──────────────────────────────────────────────

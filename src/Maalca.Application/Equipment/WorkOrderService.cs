@@ -170,6 +170,7 @@ public class WorkOrderService(AppDbContext db)
         w.CancelReason = Cut(r.Reason, 300);
         w.UpdatedAt = DateTime.UtcNow;
         w.UpdatedBy = Cut(actor, 100);
+        await CloseRouteStopsAsync(w.Id, "skipped", "Orden de servicio cancelada");
         await db.SaveChangesAsync();
         return await GetAsync(affiliateId, workOrderId);
     }
@@ -236,6 +237,7 @@ public class WorkOrderService(AppDbContext db)
             w.ResolutionNotes = Cut(r.ResolutionNotes, 2000);
             w.UpdatedAt = DateTime.UtcNow;
             w.UpdatedBy = Cut(actor, 100);
+            await CloseRouteStopsAsync(w.Id, "visited", null);
             await db.SaveChangesAsync();
             await stock.CommitAsync();
         }
@@ -380,6 +382,18 @@ public class WorkOrderService(AppDbContext db)
                     p.InventoryLotId, p.InventoryLotId is { } l && lots.TryGetValue(l, out var ln) ? ln : null, p.Quantity, p.Notes)).ToList(),
                 insp?.Id, insp?.Result, w.IsDemo, w.CreatedAt);
         }).ToList();
+    }
+
+    /// <summary>La parada de servicio de la ruta se atiende terminando (o cancelando) su orden: queda hecha o saltada.</summary>
+    private async Task CloseRouteStopsAsync(Guid workOrderId, string status, string? notes)
+    {
+        var stops = await db.RouteStops.Where(s => s.WorkOrderId == workOrderId && s.Status == "pending").ToListAsync();
+        foreach (var stop in stops)
+        {
+            stop.Status = status;
+            stop.VisitedAt = DateTime.UtcNow;
+            if (notes is not null) stop.Notes = notes;
+        }
     }
 
     private static string? Https(string? url, string what)

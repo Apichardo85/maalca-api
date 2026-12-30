@@ -136,6 +136,8 @@ public static class AssetEventTypes
     /// <summary>Orden de servicio terminada sobre el equipo (lleva su WorkOrderId).</summary>
     public const string Serviced = "serviced";
     public const string Rented = "rented";
+    /// <summary>Llegó al cliente en una entrega de ruta (DeliveryId).</summary>
+    public const string Delivered = "delivered";
 }
 
 public static class AssetStatuses

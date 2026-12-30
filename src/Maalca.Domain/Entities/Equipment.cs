@@ -42,6 +42,8 @@ public class AssetEvent : BaseEntity
     public Guid? InvoiceId { get; set; }
     public Guid? WorkOrderId { get; set; }
     public Guid? AssetRentalId { get; set; }
+    /// <summary>Entrega en ruta que llevó el equipo al cliente (evento "delivered").</summary>
+    public Guid? DeliveryId { get; set; }
     public Asset? Asset { get; set; }
 }
 

@@ -16,11 +16,17 @@ public partial class RouteService : IRouteService
     private readonly IContainerService _containers;
     private readonly IAuditLogService _audit;
 
-    public RouteService(AppDbContext db, IContainerService containers, IAuditLogService audit)
+    private readonly IOrderService? _orders;
+    private readonly IOrderNotificationService? _orderNotifications;
+
+    public RouteService(AppDbContext db, IContainerService containers, IAuditLogService audit,
+        IOrderService? orders = null, IOrderNotificationService? orderNotifications = null)
     {
         _db = db;
         _containers = containers;
         _audit = audit;
+        _orders = orders;
+        _orderNotifications = orderNotifications;
     }
 
     // ── Vehículos ────────────────────────────────────────────────────────────
@@ -241,7 +247,11 @@ public partial class RouteService : IRouteService
         if (from.HasValue) q = q.Where(r => r.RouteDate >= from.Value);
         if (to.HasValue) q = q.Where(r => r.RouteDate <= to.Value);
         if (!string.IsNullOrWhiteSpace(status)) q = q.Where(r => r.Status == status);
-        if (restrictDriverId.HasValue) q = q.Where(r => r.DriverId == restrictDriverId.Value);
+        if (restrictDriverId.HasValue)
+        {
+            var who = restrictDriverId.Value;
+            q = q.Where(r => r.DriverId == who || r.Crew.Any(c => c.TeamMemberId == who));
+        }
         var list = await q.OrderByDescending(r => r.RouteDate).ThenBy(r => r.Name).Take(300).ToListAsync();
         var names = await DriverNamesAsync(affiliateId, list.Select(r => r.DriverId));
         // Listado: solo conteos de paradas, sin el detalle (el detalle se pide por ruta).
@@ -317,6 +327,12 @@ public partial class RouteService : IRouteService
         if (route.Status is not ("planned" or "loading"))
             throw new InvalidOperationException("Solo se puede cancelar una ruta que todavía no salió.");
         await ReturnRequestsToPoolAsync(route, includeScheduled: true);
+        // Pedidos y órdenes de servicio vuelven a la lista por rutear.
+        foreach (var linked in route.Stops.Where(st => st.Status == "pending" && (st.OrderId.HasValue || st.WorkOrderId.HasValue)))
+        {
+            linked.Status = "skipped";
+            linked.Notes = "Ruta cancelada";
+        }
         route.Status = "cancelled";
         route.ClosedAt = DateTime.UtcNow;
         route.UpdatedAt = DateTime.UtcNow;
@@ -411,6 +427,10 @@ public partial class RouteService : IRouteService
         if (stop.Status != "pending")
             throw new InvalidOperationException("Esa parada ya fue atendida.");
         if (stop.PickupRequestId is not null) return await RegisterPickupAsync(route, stop, r, key, actorId, actorName);
+        if (stop.Kind == RouteStopKinds.Service)
+            throw new InvalidOperationException("Esta parada es de servicio: se atiende terminando su orden de servicio.");
+        var proof = DeliveryProof.Parse(r);
+        if (stop.OrderId is not null) return await RegisterOrderDeliveryAsync(route, stop, r, proof, key, actorId, actorName);
         // El check de la base garantiza que toda parada que no es recogida tiene cliente.
         var customerId = stop.CustomerId!.Value;
 
@@ -473,6 +493,7 @@ public partial class RouteService : IRouteService
             RegisteredBy = who,
             IdempotencyKey = key,
         };
+        proof.ApplyTo(delivery);
         foreach (var i in items)
             delivery.Items.Add(new DeliveryItem
             {
@@ -695,7 +716,7 @@ public partial class RouteService : IRouteService
         var day = date ?? DeliveryInvoicing.Today();
         await EnsureTemplateRoutesAsync(affiliateId, day, day);
         var list = await _db.DeliveryRoutes.AsNoTracking().Include(r => r.Vehicle).Include(r => r.Stops)
-            .Where(r => r.AffiliateId == affiliateId && r.DriverId == driverId && r.RouteDate == day
+            .Where(r => r.AffiliateId == affiliateId && (r.DriverId == driverId || r.Crew.Any(c => c.TeamMemberId == driverId)) && r.RouteDate == day
                 && (r.Status == "planned" || r.Status == "loading" || r.Status == "in_progress"))
             .OrderBy(r => r.Name).ToListAsync();
         var names = await DriverNamesAsync(affiliateId, list.Select(r => r.DriverId));
@@ -906,8 +927,16 @@ public partial class RouteService : IRouteService
 
     private Task<DeliveryRoute?> LoadRouteAsync(Guid affiliateId, Guid routeId, bool track, Guid? restrictDriverId = null)
     {
-        var q = _db.DeliveryRoutes.Include(r => r.Vehicle).Include(r => r.Stops).AsQueryable();
-        if (restrictDriverId.HasValue) q = q.Where(r => r.DriverId == restrictDriverId.Value);
+        var q = _db.DeliveryRoutes.Include(r => r.Vehicle)
+            .Include(r => r.Stops).ThenInclude(s => s.WorkOrder).ThenInclude(w => w!.CustomerSite)
+            .Include(r => r.Stops).ThenInclude(s => s.Order)
+            .Include(r => r.Crew)
+            .AsSplitQuery();
+        if (restrictDriverId.HasValue)
+        {
+            var who = restrictDriverId.Value;
+            q = q.Where(r => r.DriverId == who || r.Crew.Any(c => c.TeamMemberId == who));
+        }
         if (!track) q = q.AsNoTracking();
         return q.FirstOrDefaultAsync(r => r.Id == routeId && r.AffiliateId == affiliateId);
     }
@@ -1007,7 +1036,9 @@ public partial class RouteService : IRouteService
             .Where(c => c.AffiliateId == affiliateId && wanted.Contains(c.Id)).Select(c => c.Id).ToListAsync();
         if (found.Count != wanted.Count) throw new ArgumentException("Algún cliente de la lista no existe en este negocio.");
 
-        foreach (var gone in route.Stops.Where(s => s.CustomerId is Guid c && !wanted.Contains(c)).ToList())
+        // Solo las paradas de cliente suelto: las de pedido y las de servicio se agregan y quitan una por una.
+        static bool Plain(RouteStop s) => s.Kind == RouteStopKinds.Delivery && s.OrderId is null;
+        foreach (var gone in route.Stops.Where(s => Plain(s) && s.CustomerId is Guid c && !wanted.Contains(c)).ToList())
         {
             route.Stops.Remove(gone);
             if (_db.Entry(gone).State != EntityState.Detached && _db.Entry(gone).State != EntityState.Added)
@@ -1016,7 +1047,7 @@ public partial class RouteService : IRouteService
         var tracked = _db.Entry(route).State != EntityState.Detached;
         for (var i = 0; i < wanted.Count; i++)
         {
-            var stop = route.Stops.FirstOrDefault(s => s.CustomerId == wanted[i]);
+            var stop = route.Stops.FirstOrDefault(s => Plain(s) && s.CustomerId == wanted[i]);
             if (stop is null)
             {
                 // DbSet.Add explícito: el Id viene asignado por BaseEntity y, en una ruta que ya existe, EF tomaría la
@@ -1027,9 +1058,9 @@ public partial class RouteService : IRouteService
             }
             stop.SortOrder = i + 1;
         }
-        // Las recogidas van después de los clientes: sin esto, agregar clientes les repetiría el número de orden.
+        // Pedidos, servicios y recogidas van después de los clientes: sin esto, agregar clientes les repetiría el número de orden.
         var next = wanted.Count;
-        foreach (var pickup in route.Stops.Where(s => s.PickupRequestId.HasValue).OrderBy(s => s.SortOrder)) pickup.SortOrder = ++next;
+        foreach (var linked in route.Stops.Where(s => !Plain(s)).OrderBy(s => s.SortOrder)) linked.SortOrder = ++next;
     }
 
     private static DateTime NormalizeUtc(DateTime d) =>
@@ -1037,7 +1068,7 @@ public partial class RouteService : IRouteService
 
     private async Task<RouteDto> ToFullDtoAsync(Guid affiliateId, DeliveryRoute route)
     {
-        var names = await DriverNamesAsync(affiliateId, new[] { route.DriverId });
+        var names = await DriverNamesAsync(affiliateId, route.Crew.Select(c => (Guid?)c.TeamMemberId).Append(route.DriverId));
         var ids = route.Stops.Where(s => s.CustomerId.HasValue).Select(s => s.CustomerId!.Value).ToList();
         var customers = await _db.Customers.AsNoTracking().Where(c => c.AffiliateId == affiliateId && ids.Contains(c.Id))
             .ToDictionaryAsync(c => c.Id);
@@ -1057,7 +1088,8 @@ public partial class RouteService : IRouteService
             r.Id, r.Name, r.RouteDate, r.VehicleId, r.Vehicle?.Plate,
             r.DriverId, r.DriverId.HasValue && driverNames.TryGetValue(r.DriverId.Value, out var dn) ? dn : null,
             r.Status, r.LoadedFull, r.DepartedAt, r.ClosedAt, r.Notes,
-            r.Stops.Count, r.Stops.Count(s => s.Status != "pending"), stops);
+            r.Stops.Count, r.Stops.Count(s => s.Status != "pending"), stops,
+            includeStops ? CrewDto(r, driverNames) : null);
     }
 
     private static RouteTemplateDto ToDto(RouteTemplate t, Dictionary<Guid, string> driverNames, Dictionary<Guid, Customer> customers) =>
@@ -1076,10 +1108,11 @@ public partial class RouteService : IRouteService
             v.DriverId.HasValue && driverNames.TryGetValue(v.DriverId.Value, out var dn) ? dn : null,
             v.Status, v.IsActive, v.Notes);
 
-    private static DeliveryDto ToDto(Delivery d, decimal? paymentAmount, string? invoiceNumber = null)
+    private static DeliveryDto ToDto(Delivery d, decimal? paymentAmount, string? invoiceNumber = null, Guid? orderId = null)
     {
-        var items = d.Items.Select(i => new DeliveryItemDto(i.ItemId, i.Description, i.Quantity, i.UnitPrice, Math.Round(i.Quantity * i.UnitPrice, 2), i.CargoRateId, i.PickupRequestLineId)).ToList();
+        var items = d.Items.Select(i => new DeliveryItemDto(i.ItemId, i.Description, i.Quantity, i.UnitPrice, Math.Round(i.Quantity * i.UnitPrice, 2), i.CargoRateId, i.PickupRequestLineId, i.AssetId)).ToList();
         return new DeliveryDto(d.Id, d.RouteStopId, d.CustomerId, d.DeliveredAt, items, items.Sum(i => i.LineTotal),
-            d.PaymentId, paymentAmount, d.ReceivedBy, d.Notes, d.InvoiceId, invoiceNumber);
+            d.PaymentId, paymentAmount, d.ReceivedBy, d.Notes, d.InvoiceId, invoiceNumber,
+            d.SignedByName, d.SignatureUrl, DeliveryProof.PhotosFrom(d.PhotosJson), orderId);
     }
 }
