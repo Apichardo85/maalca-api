@@ -6381,6 +6381,18 @@ using (var scope = app.Services.CreateScope())
         db.SaveChanges();
     }
 
+    // Home nueva de maalca.com: textos iniciales de la maqueta, una sola vez y solo si nunca se configuró
+    // nada en /ops/sitio. La home queda apagada (HomeV2) y la sección fiscal oculta. Ver PlatformSiteStarterContent.
+    try
+    {
+        if (Maalca.Application.Services.PlatformSiteStarterContent.SeedIfEmptyAsync(db).GetAwaiter().GetResult())
+            app.Logger.LogInformation("Contenido inicial de la home nueva sembrado (HomeV2 apagada).");
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "No se pudo sembrar el contenido inicial de la home nueva; el API sigue arrancando.");
+    }
+
     // Seed affiliates and users if DB is empty
     if (!db.Set<Affiliate>().Any())
     {
