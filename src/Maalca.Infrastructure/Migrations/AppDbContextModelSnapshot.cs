@@ -2994,6 +2994,14 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<string>("Notes")
                         .HasColumnType("text");
 
+                    b.Property<decimal?>("OdometerEnd")
+                        .HasPrecision(12, 1)
+                        .HasColumnType("numeric(12,1)");
+
+                    b.Property<decimal?>("OdometerStart")
+                        .HasPrecision(12, 1)
+                        .HasColumnType("numeric(12,1)");
+
                     b.Property<Guid?>("PickupZoneId")
                         .HasColumnType("uuid");
 
@@ -3451,6 +3459,9 @@ namespace Maalca.Infrastructure.Migrations
                         .HasMaxLength(10)
                         .HasColumnType("character varying(10)");
 
+                    b.Property<Guid?>("RouteId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("SourceExpenseId")
                         .HasColumnType("uuid");
 
@@ -3460,13 +3471,20 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("VehicleId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Vendor")
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
                     b.HasKey("Id");
 
+                    b.HasIndex("RouteId");
+
                     b.HasIndex("SourceExpenseId");
+
+                    b.HasIndex("VehicleId");
 
                     b.HasIndex("AffiliateId", "ExpenseDate");
 
@@ -3706,6 +3724,87 @@ namespace Maalca.Infrastructure.Migrations
                     b.HasIndex("AffiliateId", "CreatedAt");
 
                     b.ToTable("FiscalWebhookEvents");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.FuelEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AffiliateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("ExpenseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("FilledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal?>("Odometer")
+                        .HasPrecision(12, 1)
+                        .HasColumnType("numeric(12,1)");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(12, 3)
+                        .HasColumnType("numeric(12,3)");
+
+                    b.Property<string>("ReceiptUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("RouteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TeamMemberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("TotalCost")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("VehicleId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpenseId")
+                        .IsUnique()
+                        .HasFilter("\"ExpenseId\" IS NOT NULL");
+
+                    b.HasIndex("RouteId");
+
+                    b.HasIndex("TeamMemberId");
+
+                    b.HasIndex("VehicleId");
+
+                    b.HasIndex("AffiliateId", "FilledAt");
+
+                    b.ToTable("FuelEntries", t =>
+                        {
+                            t.HasCheckConstraint("CK_FuelEntry_Unit", "\"Unit\" IN ('l', 'gal')");
+                        });
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.ImprintAuthor", b =>
@@ -9342,6 +9441,10 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<int>("CapacityContainers")
                         .HasColumnType("integer");
 
+                    b.Property<decimal?>("CostPerDistance")
+                        .HasPrecision(12, 4)
+                        .HasColumnType("numeric(12,4)");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -9360,6 +9463,17 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.Property<string>("Notes")
                         .HasColumnType("text");
+
+                    b.Property<decimal?>("Odometer")
+                        .HasPrecision(12, 1)
+                        .HasColumnType("numeric(12,1)");
+
+                    b.Property<string>("OdometerUnit")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasDefaultValue("km");
 
                     b.Property<string>("Plate")
                         .IsRequired()
@@ -9383,7 +9497,10 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.HasIndex("AffiliateId", "Plate");
 
-                    b.ToTable("Vehicles");
+                    b.ToTable("Vehicles", t =>
+                        {
+                            t.HasCheckConstraint("CK_Vehicle_OdometerUnit", "\"OdometerUnit\" IN ('km', 'mi')");
+                        });
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.VehicleLead", b =>
@@ -11481,6 +11598,16 @@ namespace Maalca.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Maalca.Domain.Entities.DeliveryRoute", null)
+                        .WithMany()
+                        .HasForeignKey("RouteId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.Vehicle", null)
+                        .WithMany()
+                        .HasForeignKey("VehicleId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Affiliate");
                 });
 
@@ -11520,6 +11647,44 @@ namespace Maalca.Infrastructure.Migrations
                         .HasForeignKey("AffiliateId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.FuelEntry", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", null)
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.Expense", "Expense")
+                        .WithMany()
+                        .HasForeignKey("ExpenseId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.DeliveryRoute", "Route")
+                        .WithMany()
+                        .HasForeignKey("RouteId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.TeamMember", "TeamMember")
+                        .WithMany()
+                        .HasForeignKey("TeamMemberId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.Vehicle", "Vehicle")
+                        .WithMany()
+                        .HasForeignKey("VehicleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Expense");
+
+                    b.Navigation("Route");
+
+                    b.Navigation("TeamMember");
+
+                    b.Navigation("Vehicle");
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.ImprintAuthor", b =>

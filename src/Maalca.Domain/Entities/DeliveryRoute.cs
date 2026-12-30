@@ -20,6 +20,9 @@ public class DeliveryRoute : AuditableEntity
     public int? LoadedFull { get; set; }
     public DateTime? DepartedAt { get; set; }
     public DateTime? ClosedAt { get; set; }
+    /// <summary>Odómetro al salir y al cerrar, en la unidad del vehículo. Distancia de la ruta = final − inicial.</summary>
+    public decimal? OdometerStart { get; set; }
+    public decimal? OdometerEnd { get; set; }
     public string? Notes { get; set; }
     /// <summary>Ruta fija de la que salió (null si se armó a mano). Única por (plantilla, fecha): evita duplicar el día.</summary>
     public Guid? TemplateId { get; set; }

@@ -301,6 +301,10 @@ public partial class RouteService : IRouteService
             throw new InvalidOperationException("La ruta no tiene paradas.");
         if (request.LoadedFull is < 0 or > 100_000)
             throw new ArgumentException("La cantidad cargada es inválida.");
+        if (request.Odometer is < 0 or > 10_000_000)
+            throw new ArgumentException("La lectura del odómetro es inválida.");
+        if (request.Odometer.HasValue && !route.VehicleId.HasValue)
+            throw new ArgumentException("La ruta no tiene vehículo: no lleva odómetro.");
 
         if (route.VehicleId.HasValue)
         {
@@ -309,6 +313,11 @@ public partial class RouteService : IRouteService
             if (busy) throw new InvalidOperationException("Ese vehículo ya está en otra ruta en curso.");
             var vehicle = await _db.Vehicles.FirstAsync(v => v.Id == route.VehicleId.Value);
             vehicle.Status = "en_ruta";
+            if (request.Odometer is { } odo)
+            {
+                route.OdometerStart = Math.Round(odo, 1);
+                if (vehicle.Odometer is null || odo > vehicle.Odometer) vehicle.Odometer = route.OdometerStart;
+            }
         }
 
         route.Status = "in_progress";
@@ -348,6 +357,14 @@ public partial class RouteService : IRouteService
         if (route.Status != "in_progress")
             throw new InvalidOperationException("Solo se puede cerrar una ruta en curso.");
 
+        if (request.Odometer is { } end)
+        {
+            if (end is < 0 or > 10_000_000) throw new InvalidOperationException("La lectura del odómetro es inválida.");
+            if (!route.VehicleId.HasValue) throw new InvalidOperationException("La ruta no tiene vehículo: no lleva odómetro.");
+            if (route.OdometerStart is { } start && end < start)
+                throw new InvalidOperationException($"El odómetro al cerrar ({end:N1}) no puede ser menor que al salir ({start:N1}).");
+            route.OdometerEnd = Math.Round(end, 1);
+        }
         var pending = route.Stops.Where(s => s.Status == "pending").ToList();
         if (pending.Count > 0 && !request.MarkPendingAsSkipped)
             throw new InvalidOperationException($"Quedan {pending.Count} paradas sin visitar; márcalas como saltadas para cerrar.");
@@ -364,7 +381,11 @@ public partial class RouteService : IRouteService
         if (route.VehicleId.HasValue)
         {
             var vehicle = await _db.Vehicles.FirstOrDefaultAsync(v => v.Id == route.VehicleId.Value);
-            if (vehicle is not null) vehicle.Status = "disponible";
+            if (vehicle is not null)
+            {
+                vehicle.Status = "disponible";
+                if (route.OdometerEnd is { } odoEnd && (vehicle.Odometer is null || odoEnd > vehicle.Odometer)) vehicle.Odometer = odoEnd;
+            }
         }
         await _db.SaveChangesAsync();
         return await GetReconciliationAsync(affiliateId, routeId);
@@ -982,6 +1003,9 @@ public partial class RouteService : IRouteService
         if (r.Name is { Length: > 100 }) throw new ArgumentException("El nombre no puede pasar de 100 caracteres.");
         if (r.CapacityContainers is < 0 or > 100_000) throw new ArgumentException("Capacidad fuera de rango.");
         if (r.Status is not null && !VehicleStatuses.Contains(r.Status)) throw new ArgumentException("Estado de vehículo inválido.");
+        if (r.OdometerUnit is not null && !OdometerUnits.IsValid(r.OdometerUnit)) throw new ArgumentException("Unidad del odómetro inválida (km o mi).");
+        if (r.Odometer is < 0 or > 10_000_000) throw new ArgumentException("La lectura del odómetro es inválida.");
+        if (r.CostPerDistance is < 0 or > 10_000) throw new ArgumentException("El costo por distancia está fuera de rango.");
         await EnsureDriverAsync(affiliateId, r.DriverId);
     }
 
@@ -994,6 +1018,9 @@ public partial class RouteService : IRouteService
         v.Status = r.Status ?? v.Status;
         v.IsActive = r.IsActive;
         v.Notes = string.IsNullOrWhiteSpace(r.Notes) ? null : r.Notes.Trim();
+        v.OdometerUnit = r.OdometerUnit ?? v.OdometerUnit;
+        if (r.Odometer.HasValue) v.Odometer = Math.Round(r.Odometer.Value, 1);
+        v.CostPerDistance = r.CostPerDistance is { } c ? Math.Round(c, 4) : null;
     }
 
     /// <summary>Valida el request y devuelve el vehículo y el conductor efectivo (el del request o, si falta, el del vehículo).</summary>
@@ -1089,7 +1116,8 @@ public partial class RouteService : IRouteService
             r.DriverId, r.DriverId.HasValue && driverNames.TryGetValue(r.DriverId.Value, out var dn) ? dn : null,
             r.Status, r.LoadedFull, r.DepartedAt, r.ClosedAt, r.Notes,
             r.Stops.Count, r.Stops.Count(s => s.Status != "pending"), stops,
-            includeStops ? CrewDto(r, driverNames) : null);
+            includeStops ? CrewDto(r, driverNames) : null,
+            r.OdometerStart, r.OdometerEnd, r.Vehicle?.OdometerUnit);
     }
 
     private static RouteTemplateDto ToDto(RouteTemplate t, Dictionary<Guid, string> driverNames, Dictionary<Guid, Customer> customers) =>
@@ -1106,7 +1134,7 @@ public partial class RouteService : IRouteService
     private static VehicleDto ToDto(Vehicle v, Dictionary<Guid, string> driverNames) =>
         new(v.Id, v.Plate, v.Name, v.CapacityContainers, v.DriverId,
             v.DriverId.HasValue && driverNames.TryGetValue(v.DriverId.Value, out var dn) ? dn : null,
-            v.Status, v.IsActive, v.Notes);
+            v.Status, v.IsActive, v.Notes, v.OdometerUnit, v.Odometer, v.CostPerDistance);
 
     private static DeliveryDto ToDto(Delivery d, decimal? paymentAmount, string? invoiceNumber = null, Guid? orderId = null)
     {

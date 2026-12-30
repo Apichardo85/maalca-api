@@ -1,0 +1,77 @@
+using Maalca.Application.Common.Interfaces;
+using Maalca.Application.Services;
+
+namespace Maalca.Api.Endpoints;
+
+/// <summary>
+/// Flota y costo (R2 de Rutas y flota). El chofer registra el combustible de SU ruta (routes/{rid}/fuel, mismo filtro
+/// por conductor y tripulación que el resto de la ruta). Dueño y gerente ven y corrigen las cargas por vehículo y el
+/// reporte de rentabilidad; el personal no entra a esas partes.
+/// </summary>
+public static class FleetEndpoints
+{
+    public static void MapFleetEndpoints(WebApplication app)
+    {
+        const string b = "/api/affiliates/{id:guid}";
+
+        app.MapGet($"{b}/routes/{{routeId:guid}}/fuel", async (HttpContext ctx, IRouteService routes, FleetService svc, Guid id, Guid routeId) =>
+        {
+            if (!Owner(ctx, id)) return Results.Forbid();
+            var scope = await ScopeAsync(ctx, routes, id);
+            if (Staff(ctx) && scope is null) return Results.NotFound();
+            if (await routes.GetRouteAsync(id, routeId, scope) is null) return Results.NotFound();
+            return Results.Ok(await svc.ListFuelAsync(id, null, routeId, null, null));
+        });
+
+        app.MapPost($"{b}/routes/{{routeId:guid}}/fuel", async (HttpContext ctx, IRouteService routes, FleetService svc, Guid id, Guid routeId, AddFuelEntryRequest body) =>
+        {
+            if (!Owner(ctx, id)) return Results.Forbid();
+            var scope = await ScopeAsync(ctx, routes, id);
+            if (Staff(ctx) && scope is null) return Results.NotFound();
+            if (await routes.GetRouteAsync(id, routeId, scope) is null) return Results.NotFound();
+            // El chofer registra a su nombre; no puede cargar a nombre de otro.
+            if (Staff(ctx)) body = body with { TeamMemberId = null };
+            return await Run(async () => Results.Ok(await svc.AddFuelAsync(id, null, routeId, body, scope, Actor(ctx))));
+        });
+
+        app.MapGet($"{b}/fleet/fuel", async (HttpContext ctx, FleetService svc, Guid id, Guid? vehicleId, DateOnly? from, DateOnly? to) =>
+            Admin(ctx, id) ? Results.Ok(await svc.ListFuelAsync(id, vehicleId, null, from, to)) : Results.Forbid());
+
+        app.MapPost($"{b}/vehicles/{{vehicleId:guid}}/fuel", async (HttpContext ctx, FleetService svc, Guid id, Guid vehicleId, AddFuelEntryRequest body) =>
+            Admin(ctx, id) ? await Run(async () => Results.Ok(await svc.AddFuelAsync(id, vehicleId, null, body, null, Actor(ctx)))) : Results.Forbid());
+
+        app.MapDelete($"{b}/fuel-entries/{{fuelEntryId:guid}}", async (HttpContext ctx, FleetService svc, Guid id, Guid fuelEntryId) =>
+            !Admin(ctx, id) ? Results.Forbid()
+            : await svc.DeleteFuelAsync(id, fuelEntryId, Actor(ctx)) ? Results.NoContent() : Results.NotFound());
+
+        // by = route | driver | vehicle; unit = km (por defecto) | mi; format=csv para descargar.
+        app.MapGet($"{b}/fleet/profitability", async (HttpContext ctx, FleetService svc, Guid id, string? by, DateOnly? from, DateOnly? to, string? unit, string? format) =>
+        {
+            if (!Admin(ctx, id)) return Results.Forbid();
+            var end = to ?? DateOnly.FromDateTime(DateTime.UtcNow);
+            var start = from ?? end.AddDays(-30);
+            return await Run(async () =>
+            {
+                var report = await svc.ProfitabilityAsync(id, by, start, end, unit);
+                if (!string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase)) return Results.Ok(report);
+                var bytes = System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(FleetService.ToCsv(report))).ToArray();
+                return Results.File(bytes, "text/csv; charset=utf-8", $"rentabilidad-{report.By}-{start:yyyyMMdd}-{end:yyyyMMdd}.csv");
+            });
+        });
+    }
+
+    private static async Task<IResult> Run(Func<Task<IResult>> action)
+    {
+        try { return await action(); }
+        catch (ArgumentException ex) { return Results.BadRequest(new { error = new { code = "INVALID_INPUT", message = ex.Message } }); }
+    }
+
+    /// <summary>Staff = solo sus rutas (como chofer o en la tripulación). Dueño y gerente: sin filtro.</summary>
+    private static async Task<Guid?> ScopeAsync(HttpContext ctx, IRouteService routes, Guid id) =>
+        Staff(ctx) ? await routes.FindDriverIdAsync(id, ctx.User.FindFirst("sub")?.Value, ctx.User.FindFirst("email")?.Value) : null;
+
+    private static bool Admin(HttpContext ctx, Guid id) => Owner(ctx, id) && !Staff(ctx);
+    private static bool Owner(HttpContext ctx, Guid id) => ctx.User.FindFirst("active_affiliate_id")?.Value == id.ToString();
+    private static bool Staff(HttpContext ctx) => ctx.User.FindFirst("role")?.Value == "Staff";
+    private static string? Actor(HttpContext ctx) => ctx.User.FindFirst("sub")?.Value;
+}

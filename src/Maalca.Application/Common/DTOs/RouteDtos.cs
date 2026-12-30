@@ -2,11 +2,14 @@ namespace Maalca.Application.Common.DTOs;
 
 public record VehicleDto(
     Guid Id, string Plate, string? Name, int CapacityContainers,
-    Guid? DriverId, string? DriverName, string Status, bool IsActive, string? Notes);
+    Guid? DriverId, string? DriverName, string Status, bool IsActive, string? Notes,
+    string OdometerUnit = "km", decimal? Odometer = null, decimal? CostPerDistance = null);
 
+/// <summary>OdometerUnit "km" (por defecto) o "mi"; CostPerDistance = costo fijo opcional por km o milla.</summary>
 public record UpsertVehicleRequest(
     string Plate, string? Name = null, int CapacityContainers = 0,
-    Guid? DriverId = null, string? Status = null, bool IsActive = true, string? Notes = null);
+    Guid? DriverId = null, string? Status = null, bool IsActive = true, string? Notes = null,
+    string? OdometerUnit = null, decimal? Odometer = null, decimal? CostPerDistance = null);
 
 public record RouteStopDto(
     Guid Id, Guid? CustomerId, string CustomerName, string? CustomerPhone, string? CustomerAddress,
@@ -23,7 +26,8 @@ public record RouteDto(
     string Status, int? LoadedFull, DateTime? DepartedAt, DateTime? ClosedAt, string? Notes,
     int StopsTotal, int StopsDone,
     IReadOnlyList<RouteStopDto> Stops,
-    IReadOnlyList<RouteCrewMemberDto>? Crew = null);
+    IReadOnlyList<RouteCrewMemberDto>? Crew = null,
+    decimal? OdometerStart = null, decimal? OdometerEnd = null, string? OdometerUnit = null);
 
 /// <summary>Quién va en la ruta. El chofer aparece con Role "driver" y es el mismo DriverId de la ruta.</summary>
 public record RouteCrewMemberDto(Guid TeamMemberId, string Name, string Role);
@@ -51,9 +55,11 @@ public record UpsertRouteRequest(
     Guid? VehicleId = null, Guid? DriverId = null, string? Notes = null,
     IReadOnlyList<Guid>? CustomerIds = null);
 
-public record StartRouteRequest(int? LoadedFull = null);
+/// <summary>Odometer: lectura al salir, en la unidad del vehículo.</summary>
+public record StartRouteRequest(int? LoadedFull = null, decimal? Odometer = null);
 
-public record CloseRouteRequest(bool MarkPendingAsSkipped = false, string? Notes = null);
+/// <summary>Odometer: lectura al cerrar; no puede ser menor que la de salida.</summary>
+public record CloseRouteRequest(bool MarkPendingAsSkipped = false, string? Notes = null, decimal? Odometer = null);
 
 /// <summary>Status: "skipped" (no se visitó) o "failed" (se intentó y no se pudo: cerrado, no estaba, etc.).</summary>
 public record SkipStopRequest(string Status = "skipped", string? Notes = null);

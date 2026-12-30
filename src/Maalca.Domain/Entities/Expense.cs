@@ -25,6 +25,9 @@ public class Expense : AuditableEntity
     /// <summary>Gasto fijo original del que se generó esta copia mensual. Null en los originales y en los gastos sueltos.</summary>
     public Guid? SourceExpenseId { get; set; }
     public bool IsActive { get; set; } = true;
+    /// <summary>Gasto de flota: el vehículo y, si fue en una ruta, la ruta. Llaves con SET NULL.</summary>
+    public Guid? VehicleId { get; set; }
+    public Guid? RouteId { get; set; }
 
     public Affiliate? Affiliate { get; set; }
 }

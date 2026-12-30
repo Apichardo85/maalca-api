@@ -2,11 +2,13 @@ namespace Maalca.Application.Common.DTOs;
 
 public record ExpenseDto(
     Guid Id, string Category, string Description, decimal Amount, DateOnly ExpenseDate,
-    string Recurrence, string? Vendor, string? PaymentMethod, string? Notes, Guid? SourceExpenseId, bool IsActive);
+    string Recurrence, string? Vendor, string? PaymentMethod, string? Notes, Guid? SourceExpenseId, bool IsActive,
+    Guid? VehicleId = null, Guid? RouteId = null, bool FromFuelEntry = false);
 
 public record UpsertExpenseRequest(
     string Category, string Description, decimal Amount, DateOnly ExpenseDate,
-    string Recurrence = "none", string? Vendor = null, string? PaymentMethod = null, string? Notes = null);
+    string Recurrence = "none", string? Vendor = null, string? PaymentMethod = null, string? Notes = null,
+    Guid? VehicleId = null, Guid? RouteId = null);
 
 /// <summary>Month = "yyyy-MM". Crea, para ese mes, la copia de cada gasto fijo mensual que aún no la tenga (no duplica).</summary>
 public record GenerateRecurringRequest(string Month);

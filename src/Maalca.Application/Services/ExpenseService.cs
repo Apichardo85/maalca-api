@@ -27,12 +27,16 @@ public class ExpenseService : IExpenseService
         if (to.HasValue) q = q.Where(e => e.ExpenseDate <= to.Value);
         if (!string.IsNullOrWhiteSpace(category)) q = q.Where(e => e.Category == category);
         var list = await q.OrderByDescending(e => e.ExpenseDate).ThenByDescending(e => e.CreatedAt).ToListAsync();
-        return list.Select(ToDto).ToList();
+        var ids = list.Select(e => e.Id).ToList();
+        var fuel = (await _db.FuelEntries.AsNoTracking().Where(f => f.ExpenseId != null && ids.Contains(f.ExpenseId.Value))
+            .Select(f => f.ExpenseId!.Value).ToListAsync()).ToHashSet();
+        return list.Select(e => ToDto(e) with { FromFuelEntry = fuel.Contains(e.Id) }).ToList();
     }
 
     public async Task<ExpenseDto> CreateAsync(Guid affiliateId, UpsertExpenseRequest request, string? actorId)
     {
         Validate(request);
+        await ValidateFleetAsync(affiliateId, request);
         var expense = new Expense { AffiliateId = affiliateId, CreatedBy = actorId };
         Apply(expense, request);
         _db.Expenses.Add(expense);
@@ -45,6 +49,8 @@ public class ExpenseService : IExpenseService
         Validate(request);
         var expense = await _db.Expenses.FirstOrDefaultAsync(e => e.Id == expenseId && e.AffiliateId == affiliateId && e.IsActive);
         if (expense is null) return null;
+        await EnsureNotFuelAsync(expenseId);
+        await ValidateFleetAsync(affiliateId, request);
         Apply(expense, request);
         expense.UpdatedAt = DateTime.UtcNow;
         expense.UpdatedBy = actorId;
@@ -56,6 +62,7 @@ public class ExpenseService : IExpenseService
     {
         var expense = await _db.Expenses.FirstOrDefaultAsync(e => e.Id == expenseId && e.AffiliateId == affiliateId && e.IsActive);
         if (expense is null) return false;
+        await EnsureNotFuelAsync(expenseId);
         expense.IsActive = false;
         expense.UpdatedAt = DateTime.UtcNow;
         expense.UpdatedBy = actorId;
@@ -177,8 +184,30 @@ public class ExpenseService : IExpenseService
         if (r.PaymentMethod is not null && !Methods.Contains(r.PaymentMethod)) throw new ArgumentException("Método de pago no válido (cash, transfer o card).");
     }
 
+    /// <summary>El gasto de una carga de combustible se corrige desde la carga (Flota), para que los dos no se separen.</summary>
+    private async Task EnsureNotFuelAsync(Guid expenseId)
+    {
+        if (await _db.FuelEntries.AnyAsync(f => f.ExpenseId == expenseId))
+            throw new ArgumentException("Este gasto viene de una carga de combustible: corrígelo o bórralo desde Flota.");
+    }
+
+    private async Task ValidateFleetAsync(Guid affiliateId, UpsertExpenseRequest r)
+    {
+        if (r.VehicleId is { } v && !await _db.Vehicles.AnyAsync(x => x.Id == v && x.AffiliateId == affiliateId))
+            throw new ArgumentException("El vehículo no existe en este negocio.");
+        if (r.RouteId is { } rid)
+        {
+            var route = await _db.DeliveryRoutes.AsNoTracking().FirstOrDefaultAsync(x => x.Id == rid && x.AffiliateId == affiliateId)
+                ?? throw new ArgumentException("La ruta no existe en este negocio.");
+            if (r.VehicleId is { } vid && route.VehicleId is { } rv && rv != vid)
+                throw new ArgumentException("Ese vehículo no es el de la ruta.");
+        }
+    }
+
     private static void Apply(Expense e, UpsertExpenseRequest r)
     {
+        e.VehicleId = r.VehicleId;
+        e.RouteId = r.RouteId;
         e.Category = r.Category;
         e.Description = r.Description.Trim();
         e.Amount = Math.Round(r.Amount, 2);
@@ -190,5 +219,6 @@ public class ExpenseService : IExpenseService
     }
 
     private static ExpenseDto ToDto(Expense e) =>
-        new(e.Id, e.Category, e.Description, e.Amount, e.ExpenseDate, e.Recurrence, e.Vendor, e.PaymentMethod, e.Notes, e.SourceExpenseId, e.IsActive);
+        new(e.Id, e.Category, e.Description, e.Amount, e.ExpenseDate, e.Recurrence, e.Vendor, e.PaymentMethod, e.Notes, e.SourceExpenseId, e.IsActive,
+            e.VehicleId, e.RouteId);
 }

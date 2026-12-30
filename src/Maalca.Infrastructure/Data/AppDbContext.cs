@@ -172,6 +172,7 @@ public class AppDbContext : DbContext
     public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
     public DbSet<RouteTemplate> RouteTemplates => Set<RouteTemplate>();
     public DbSet<RouteCrewMember> RouteCrewMembers => Set<RouteCrewMember>();
+    public DbSet<FuelEntry> FuelEntries => Set<FuelEntry>();
     public DbSet<RouteTemplateStop> RouteTemplateStops => Set<RouteTemplateStop>();
     public DbSet<VehiclePosition> VehiclePositions => Set<VehiclePosition>();
     public DbSet<Delivery> Deliveries => Set<Delivery>();
@@ -2203,6 +2204,10 @@ public class AppDbContext : DbContext
                   .OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(e => new { e.AffiliateId, e.ExpenseDate });
             entity.HasIndex(e => e.SourceExpenseId);
+            entity.HasOne<Vehicle>().WithMany().HasForeignKey(e => e.VehicleId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<DeliveryRoute>().WithMany().HasForeignKey(e => e.RouteId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => e.RouteId);
+            entity.HasIndex(e => e.VehicleId);
         });
 
         // WaterQualityTest / WaterMaintenanceLog -- calidad del agua: análisis de laboratorio y mantenimiento (Nueva Era)
@@ -2367,6 +2372,32 @@ public class AppDbContext : DbContext
                   .OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(e => new { e.AffiliateId, e.Plate });
             entity.HasOne<TeamMember>().WithMany().HasForeignKey(e => e.DriverId).OnDelete(DeleteBehavior.SetNull);
+            entity.Property(e => e.OdometerUnit).HasMaxLength(4).HasDefaultValue(OdometerUnits.Km);
+            entity.Property(e => e.Odometer).HasPrecision(12, 1);
+            entity.Property(e => e.CostPerDistance).HasPrecision(12, 4);
+            entity.ToTable(t => t.HasCheckConstraint("CK_Vehicle_OdometerUnit", "\"OdometerUnit\" IN ('km', 'mi')"));
+        });
+
+        // FuelEntry -- carga de combustible; su gasto vive en Expenses (ExpenseId), una sola fuente.
+        modelBuilder.Entity<FuelEntry>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Quantity).HasPrecision(12, 3);
+            entity.Property(e => e.Unit).HasMaxLength(4).IsRequired();
+            entity.Property(e => e.TotalCost).HasPrecision(18, 2);
+            entity.Property(e => e.Odometer).HasPrecision(12, 1);
+            entity.Property(e => e.ReceiptUrl).HasMaxLength(500);
+            entity.Property(e => e.Notes).HasMaxLength(500);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Vehicle).WithMany().HasForeignKey(e => e.VehicleId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Route).WithMany().HasForeignKey(e => e.RouteId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.TeamMember).WithMany().HasForeignKey(e => e.TeamMemberId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.Expense).WithMany().HasForeignKey(e => e.ExpenseId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => new { e.AffiliateId, e.FilledAt });
+            entity.HasIndex(e => e.RouteId);
+            entity.HasIndex(e => e.VehicleId);
+            entity.HasIndex(e => e.ExpenseId).IsUnique().HasFilter("\"ExpenseId\" IS NOT NULL");
+            entity.ToTable(t => t.HasCheckConstraint("CK_FuelEntry_Unit", "\"Unit\" IN ('l', 'gal')"));
         });
 
         modelBuilder.Entity<DeliveryRoute>(entity =>
@@ -2397,6 +2428,8 @@ public class AppDbContext : DbContext
                   .IsUnique()
                   .HasFilter("\"PublicCode\" IS NOT NULL");
             entity.HasOne<TeamMember>().WithMany().HasForeignKey(e => e.DriverId).OnDelete(DeleteBehavior.SetNull);
+            entity.Property(e => e.OdometerStart).HasPrecision(12, 1);
+            entity.Property(e => e.OdometerEnd).HasPrecision(12, 1);
         });
 
         // RouteCrewMember -- quién va en la ruta (chofer, técnico, ayudante), llave con llave.
