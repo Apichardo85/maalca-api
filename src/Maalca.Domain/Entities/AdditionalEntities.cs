@@ -163,6 +163,10 @@ public class InventoryItem : AuditableEntity
     public int? ExpiryAlertDays { get; set; }
     /// <summary>Días antes del vencimiento en que el lote deja de venderse. Null = el del negocio.</summary>
     public int? RemovalDays { get; set; }
+    /// <summary>Meses de garantía al venderse una unidad con serie. Null = sin garantía.</summary>
+    public int? WarrantyMonths { get; set; }
+    /// <summary>La unidad vendida o rentada necesita instalación (crea la orden de instalación en la fase de órdenes).</summary>
+    public bool RequiresInstallation { get; set; }
 
     public Affiliate? Affiliate { get; set; }
     public ICollection<InventoryMovement> Movements { get; set; } = new List<InventoryMovement>();

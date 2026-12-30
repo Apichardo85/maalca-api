@@ -18,7 +18,10 @@ public record ModuleDefinition(
     string[]? DefaultOnBusinessTypes = null,
     // Key del PlatformAddOn que lo abre. Con valor, el módulo NO depende del plan: se activa con el complemento
     // contratado (AffiliateAddOn sin EndedAt) o con cortesía de ops. DefaultMinTier queda sin efecto. Ver ModuleAccess.
-    string? RequiredAddOnKey = null);
+    string? RequiredAddOnKey = null,
+    // true = nunca nace prendido en un negocio sin configurar (ni por tipo): se prende desde /ops o el panel. Para
+    // módulos nuevos que no deben aparecer de golpe en los espacios que ya existen.
+    bool OffByDefault = false);
 
 /// <summary>
 /// Catálogo único de módulos — fuente de verdad. La web lo lee de GET /api/modules/catalog (con
@@ -140,6 +143,12 @@ public static class ModuleCatalog
         new ModuleDefinition("embarques", "Embarques", "Cargo pickups",
             "Solicitudes de recogida, rutas, tarifario y seguimiento de cada envío.", "Pickup requests, routes, rates and tracking for every shipment.",
             new[] { "embarque" }, null, PlanTier.Starter, RequiredAddOnKey: "embarques"),
+        // Equipos: unidades con serie en casa del cliente (vendidas o rentadas), sedes, bitácora, garantía y, en las
+        // fases siguientes, órdenes de servicio, salud y rentas (plan "Equipos en venta y renta", 2026-12-29). Growth como
+        // los lotes. Nace apagado en todos: se prende a quien lo use (Brechen primero).
+        new ModuleDefinition("equipment", "Equipos", "Equipment",
+            "Equipos vendidos o rentados a tus clientes: dónde están, su garantía, su historial y su mantenimiento.", "Equipment sold or rented to your customers: where it is, its warranty, its history and its maintenance.",
+            null, new[] { "creator", "publisher" }, PlanTier.Growth, OffByDefault: true),
     };
 
     private static readonly Dictionary<string, ModuleDefinition> ByToken =
@@ -168,6 +177,7 @@ public static class ModuleCatalog
         if (modules is null)
             return Modules
                 .Where(m => IsRelevant(m, businessType))
+                .Where(m => !m.OffByDefault)
                 .Where(m => m.DefaultOnBusinessTypes is not { Length: > 0 }
                     || m.DefaultOnBusinessTypes.Contains(businessType ?? "", StringComparer.OrdinalIgnoreCase))
                 .Select(m => m.Token).ToArray();

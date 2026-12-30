@@ -28,6 +28,7 @@ public interface IRouteService
     Task<RouteDto?> SkipStopAsync(Guid affiliateId, Guid routeId, Guid stopId, SkipStopRequest request, string? actorId, Guid? restrictDriverId = null);
 
     /// <summary>Conductor (ficha de Equipo) que corresponde a un correo, o null. Un usuario Staff solo opera las rutas donde es el conductor.</summary>
+    Task<Guid?> FindDriverIdAsync(Guid affiliateId, string? supabaseUserId, string? email);
     Task<Guid?> FindDriverIdByEmailAsync(Guid affiliateId, string? email);
     /// <summary>Rutas de un conductor para una fecha (por defecto hoy) que aún no cerraron.</summary>
     Task<IReadOnlyList<RouteDto>> GetMyRoutesAsync(Guid affiliateId, Guid driverId, DateOnly? date);

@@ -538,7 +538,7 @@ public class OrderService : IOrderService
         await using (var stock = await StockLedger.BeginAsync(_db))
         {
             await DecrementStockAsync(affiliate.Id, JsonArrayField.Serialize(request.Items),
-                StockSource.PosInvoice(invoice.Id), $"Factura #{invoice.Id.ToString()[..8]}");
+                StockSource.PosInvoice(invoice.Id, invoice.CustomerId), $"Factura #{invoice.Id.ToString()[..8]}");
             await _db.SaveChangesAsync();
             await stock.CommitAsync();
         }
@@ -1040,8 +1040,14 @@ public class OrderService : IOrderService
     /// stock por diseño, así que sus items simplemente no matchean y no pasa nada. Nunca deja
     /// Quantity negativo (clamp a 0) para no mostrar stock "negativo" en la UI.
     /// </summary>
-    private Task DecrementStockAsync(Order order) =>
-        DecrementStockAsync(order.AffiliateId, order.ItemsJson, StockSource.Sale(order.Id), $"Pedido #{order.Id.ToString()[..8]}");
+    private async Task DecrementStockAsync(Order order)
+    {
+        // Order.CustomerId no tiene llave foránea (es historial): solo se pasa si el cliente existe en este negocio,
+        // porque la unidad con serie vendida sí queda enlazada por llave al cliente.
+        Guid? customerId = order.CustomerId is { } cid
+            && await _db.Customers.AnyAsync(c => c.Id == cid && c.AffiliateId == order.AffiliateId) ? cid : null;
+        await DecrementStockAsync(order.AffiliateId, order.ItemsJson, StockSource.Sale(order.Id, customerId), $"Pedido #{order.Id.ToString()[..8]}");
+    }
 
     private async Task DecrementStockAsync(Guid affiliateId, string itemsJson, StockSource source, string label)
     {

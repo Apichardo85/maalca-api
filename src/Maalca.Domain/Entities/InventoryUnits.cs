@@ -111,6 +111,26 @@ public class InventoryLot : AuditableEntity
     public InventoryItem? InventoryItem { get; set; }
 }
 
+public static class AssetOwnerships
+{
+    public const string Own = "own";
+    public const string Customer = "customer";
+    public const string Rented = "rented";
+    public static bool IsValid(string? v) => v is Own or Customer or Rented;
+}
+
+public static class AssetEventTypes
+{
+    public const string Received = "received";
+    public const string Sold = "sold";
+    public const string Returned = "returned";
+    public const string Assigned = "assigned";
+    public const string Moved = "moved";
+    public const string Installed = "installed";
+    public const string Retired = "retired";
+    public const string Note = "note";
+}
+
 public static class AssetStatuses
 {
     public const string InStock = "in_stock";
@@ -133,10 +153,31 @@ public class Asset : AuditableEntity
     public Guid? ReceiptLineId { get; set; }
     /// <summary>Pedido en el que salió vendida.</summary>
     public Guid? OrderId { get; set; }
+    /// <summary>Factura del punto de venta con la que salió vendida (venta a crédito del POS).</summary>
+    public Guid? InvoiceId { get; set; }
     public string? Notes { get; set; }
     public bool IsDemo { get; set; }
+
+    // ── Equipos (fase E1 del plan de equipos) ────────────────────────────────
+    /// <summary>De quién es: own (del negocio), customer (vendido), rented (del negocio, en renta). Ver AssetOwnerships.</summary>
+    public string Ownership { get; set; } = AssetOwnerships.Own;
+    /// <summary>Cliente que lo tiene (comprado o rentado). Null = en el negocio.</summary>
+    public Guid? CustomerId { get; set; }
+    /// <summary>Sede del cliente donde está. Debe ser del mismo cliente (lo valida el servicio).</summary>
+    public Guid? CustomerSiteId { get; set; }
+    /// <summary>Miembro del equipo responsable del equipo (vendedor o técnico asignado).</summary>
+    public Guid? ResponsibleTeamMemberId { get; set; }
+    /// <summary>Dónde está dentro de la sede: "Sala 3, segundo piso".</summary>
+    public string? LocationNote { get; set; }
+    public DateOnly? InstalledAt { get; set; }
+    public DateOnly? WarrantyUntil { get; set; }
+    /// <summary>Marca a mano del dueño: "out_of_service" lo deja caído aunque las inspecciones digan otra cosa. Null = calculada.</summary>
+    public string? HealthOverride { get; set; }
+
     public Affiliate? Affiliate { get; set; }
     public InventoryItem? InventoryItem { get; set; }
+    public Customer? Customer { get; set; }
+    public CustomerSite? CustomerSite { get; set; }
     public InventoryReceiptLine? ReceiptLine { get; set; }
     public Order? Order { get; set; }
 }

@@ -540,12 +540,23 @@ public class InventoryUnitService(AppDbContext db)
             var item = await db.InventoryItems.FirstAsync(i => i.Id == from.InventoryItemId);
             var original = await db.InventoryMovements.Where(m => m.AssetId == from.Id && m.OrderId == orderId && m.Type == "out")
                 .OrderByDescending(m => m.CreatedAt).FirstOrDefaultAsync();
+            // La unidad nueva hereda cliente, sede y garantía de la que reemplaza (la vieja vuelve a bodega limpia).
+            var (customerId, siteId, warranty) = (from.CustomerId, from.CustomerSiteId, from.WarrantyUntil);
             var back = StockLedger.ReceiveUnit(db, item, from, new StockSource(InventoryMovementReasons.Reversal, OrderId: orderId),
                 $"Serie cambiada por {to.SerialNumber}");
             back.ReversesMovementId = original?.Id;
             to.Status = AssetStatuses.Sold;
             to.OrderId = orderId;
+            to.Ownership = AssetOwnerships.Customer;
+            to.CustomerId = customerId;
+            to.CustomerSiteId = siteId;
+            to.WarrantyUntil = warranty;
             to.UpdatedAt = DateTime.UtcNow;
+            db.AssetEvents.Add(new AssetEvent
+            {
+                AffiliateId = affiliateId, AssetId = to.Id, Type = AssetEventTypes.Sold, CustomerId = customerId, CustomerSiteId = siteId,
+                OrderId = orderId, Notes = $"En lugar de la serie {from.SerialNumber}",
+            });
             item.Quantity = Math.Max(0, item.Quantity - 1);
             StockLedger.Record(db, item, "out", 1, source, $"Serie {to.SerialNumber} en lugar de {from.SerialNumber}").AssetId = to.Id;
         }

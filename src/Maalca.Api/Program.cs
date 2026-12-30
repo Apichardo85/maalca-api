@@ -79,6 +79,7 @@ builder.Services.AddScoped<Maalca.Application.Inventory.InventoryUnitService>();
 // Aviso diario de lotes y documentos por vencer (ver Workers/InventoryExpiryWorker).
 builder.Services.AddScoped<Maalca.Application.Inventory.InventoryExpiryNotifier>();
 builder.Services.AddScoped<Maalca.Application.Inventory.ReceiptCsvImport>();
+builder.Services.AddScoped<Maalca.Application.Equipment.EquipmentService>();
 builder.Services.AddHostedService<Maalca.Api.Workers.InventoryExpiryWorker>();
 builder.Services.AddScoped<IModifierService, ModifierService>();
 builder.Services.AddScoped<ICommunityService, CommunityService>();
@@ -3308,7 +3309,7 @@ app.MapGet("/api/affiliates/{id:guid}/routes", async (HttpContext ctx, IRouteSer
 app.MapGet("/api/affiliates/{id:guid}/routes/mine", async (HttpContext ctx, IRouteService svc, Guid id, DateOnly? date = null) =>
 {
     if (!IsActiveAffiliate(ctx, id)) return Results.Forbid();
-    var driverId = await svc.FindDriverIdByEmailAsync(id, ctx.User.FindFirst("email")?.Value);
+    var driverId = await svc.FindDriverIdAsync(id, ctx.User.FindFirst("sub")?.Value, ctx.User.FindFirst("email")?.Value);
     return driverId.HasValue ? Results.Ok(await svc.GetMyRoutesAsync(id, driverId.Value, date)) : Results.Ok(Array.Empty<RouteDto>());
 });
 
@@ -3991,7 +3992,7 @@ static bool IsActiveAffiliate(HttpContext ctx, Guid id) => ctx.User.FindFirst("a
 static async Task<(bool Allowed, Guid? DriverId)> DriverScopeAsync(HttpContext ctx, IRouteService svc, Guid id)
 {
     if (!IsStaff(ctx)) return (true, null);
-    var driverId = await svc.FindDriverIdByEmailAsync(id, ctx.User.FindFirst("email")?.Value);
+    var driverId = await svc.FindDriverIdAsync(id, ctx.User.FindFirst("sub")?.Value, ctx.User.FindFirst("email")?.Value);
     return (driverId.HasValue, driverId);
 }
 static IResult InvalidInput(ArgumentException ex) => Results.BadRequest(new { error = new { code = "INVALID_INPUT", message = ex.Message } });
@@ -6546,6 +6547,7 @@ Maalca.Api.Endpoints.ReaderEndpoints.MapReaderEndpoints(app);
 Maalca.Api.Endpoints.FiscalEndpoints.MapFiscalEndpoints(app);
 Maalca.Api.Endpoints.ProductDocumentEndpoints.MapProductDocumentEndpoints(app);
 Maalca.Api.Endpoints.InventoryUnitEndpoints.MapInventoryUnitEndpoints(app);
+Maalca.Api.Endpoints.EquipmentEndpoints.MapEquipmentEndpoints(app);
 Maalca.Api.Endpoints.ExternalCheckoutEndpoints.MapExternalCheckoutEndpoints(app);
 Maalca.Api.Endpoints.SupportEndpoints.MapSupportEndpoints(app);
 Maalca.Api.Endpoints.ChangeHistoryEndpoints.MapChangeHistoryEndpoints(app);

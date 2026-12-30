@@ -661,6 +661,25 @@ public partial class RouteService : IRouteService
 
     // ── Conductor (PWA) ──────────────────────────────────────────────────────
 
+    /// <summary>
+    /// Miembro del equipo que inició sesión: primero por llave (UserAffiliateMap.TeamMemberId de su cuenta en este negocio),
+    /// y solo si esa cuenta no está enlazada a un miembro, por correo como respaldo (cómo funcionaba antes).
+    /// </summary>
+    public async Task<Guid?> FindDriverIdAsync(Guid affiliateId, string? supabaseUserId, string? email)
+    {
+        if (!string.IsNullOrWhiteSpace(supabaseUserId))
+        {
+            var linked = await _db.UserAffiliateMaps.AsNoTracking()
+                .Where(m => m.AffiliateId == affiliateId && m.SupabaseUserId == supabaseUserId && m.TeamMemberId != null)
+                .Select(m => m.TeamMemberId)
+                .FirstOrDefaultAsync();
+            if (linked is { } tmId)
+                return await _db.TeamMembers.AsNoTracking().AnyAsync(t => t.Id == tmId && t.AffiliateId == affiliateId && t.IsActive)
+                    ? tmId : null;
+        }
+        return await FindDriverIdByEmailAsync(affiliateId, email);
+    }
+
     public async Task<Guid?> FindDriverIdByEmailAsync(Guid affiliateId, string? email)
     {
         if (string.IsNullOrWhiteSpace(email)) return null;

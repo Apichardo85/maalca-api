@@ -15,10 +15,12 @@ public sealed record StockSource(
     Guid? InvoiceId = null,
     Guid? DeliveryId = null,
     Guid? ComboServingId = null,
-    Guid? ReceiptLineId = null)
+    Guid? ReceiptLineId = null,
+    // Cliente que se lleva lo vendido: una unidad con serie queda a su nombre (equipos). No va al movimiento.
+    Guid? CustomerId = null)
 {
-    public static StockSource Sale(Guid orderId) => new(InventoryMovementReasons.Sale, OrderId: orderId);
-    public static StockSource PosInvoice(Guid invoiceId) => new(InventoryMovementReasons.PosInvoice, InvoiceId: invoiceId);
+    public static StockSource Sale(Guid orderId, Guid? customerId = null) => new(InventoryMovementReasons.Sale, OrderId: orderId, CustomerId: customerId);
+    public static StockSource PosInvoice(Guid invoiceId, Guid? customerId = null) => new(InventoryMovementReasons.PosInvoice, InvoiceId: invoiceId, CustomerId: customerId);
     public static StockSource RouteDelivery(Guid deliveryId) => new(InventoryMovementReasons.RouteDelivery, DeliveryId: deliveryId);
     public static StockSource Community(Guid comboServingId) => new(InventoryMovementReasons.Community, ComboServingId: comboServingId);
     public static StockSource Receipt(Guid receiptLineId) => new(InventoryMovementReasons.Receipt, ReceiptLineId: receiptLineId);
@@ -179,11 +181,26 @@ public static class StockLedger
                 LIMIT {wanted}
                 FOR UPDATE")
             .ToListAsync();
+        DateOnly? warrantyUntil = null;
+        if (units.Count > 0 && item.WarrantyMonths is > 0)
+            warrantyUntil = (await RulesAsync(db, item)).Today.AddMonths(item.WarrantyMonths.Value);
         foreach (var unit in units)
         {
             unit.Status = AssetStatuses.Sold;
             unit.OrderId = source.OrderId;
+            unit.InvoiceId = source.InvoiceId;
+            // Vendida: deja de ser del negocio. Queda a nombre del cliente si se sabe; si no, se asigna en su ficha.
+            unit.Ownership = AssetOwnerships.Customer;
+            unit.CustomerId = source.CustomerId;
+            unit.CustomerSiteId = null;
+            unit.WarrantyUntil = warrantyUntil;
             unit.UpdatedAt = DateTime.UtcNow;
+            db.AssetEvents.Add(new AssetEvent
+            {
+                AffiliateId = item.AffiliateId, AssetId = unit.Id, Type = AssetEventTypes.Sold, OccurredAt = at ?? DateTime.UtcNow,
+                CustomerId = source.CustomerId, OrderId = source.OrderId, InvoiceId = source.OrderId is null ? source.InvoiceId : null,
+                Notes = notes,
+            });
             item.Quantity = Math.Max(0, item.Quantity - 1);
             var movement = NewMovement(item, "out", 1, source, notes, at);
             movement.AssetId = unit.Id;
@@ -227,9 +244,23 @@ public static class StockLedger
     /// <summary>Mete a bodega una unidad con serie (ya agregada o cargada en el contexto).</summary>
     public static InventoryMovement ReceiveUnit(AppDbContext db, InventoryItem item, Asset unit, StockSource source, string? notes)
     {
+        var wasOut = unit.Status is AssetStatuses.Sold or AssetStatuses.Returned || unit.CustomerId is not null;
         unit.Status = AssetStatuses.InStock;
         unit.OrderId = null;
+        unit.InvoiceId = null;
+        // De vuelta en bodega: es del negocio otra vez, sin cliente, sede ni garantía.
+        unit.Ownership = AssetOwnerships.Own;
+        unit.CustomerId = null;
+        unit.CustomerSiteId = null;
+        unit.WarrantyUntil = null;
+        unit.InstalledAt = null;
         unit.UpdatedAt = DateTime.UtcNow;
+        db.AssetEvents.Add(new AssetEvent
+        {
+            AffiliateId = item.AffiliateId, AssetId = unit.Id, Notes = notes,
+            Type = wasOut || source.Reason != InventoryMovementReasons.Receipt ? AssetEventTypes.Returned : AssetEventTypes.Received,
+            OrderId = source.OrderId, InvoiceId = source.OrderId is null ? source.InvoiceId : null,
+        });
         item.Quantity += 1;
         var movement = NewMovement(item, "in", 1, source, notes, null);
         movement.AssetId = unit.Id;

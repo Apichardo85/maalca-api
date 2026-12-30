@@ -23,6 +23,8 @@ public class AppDbContext : DbContext
     public DbSet<InventoryReceiptLine> InventoryReceiptLines => Set<InventoryReceiptLine>();
     public DbSet<InventoryLot> InventoryLots => Set<InventoryLot>();
     public DbSet<Asset> Assets => Set<Asset>();
+    public DbSet<CustomerSite> CustomerSites => Set<CustomerSite>();
+    public DbSet<AssetEvent> AssetEvents => Set<AssetEvent>();
     public DbSet<ProductIngredient> ProductIngredients => Set<ProductIngredient>();
     public DbSet<Recipe> Recipes => Set<Recipe>();
     public DbSet<RecipeIngredient> RecipeIngredients => Set<RecipeIngredient>();
@@ -1691,6 +1693,7 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<InventoryItem>(entity =>
         {
             entity.HasKey(e => e.Id);
+            entity.Property(e => e.RequiresInstallation).HasDefaultValue(false);
             entity.Property(e => e.Name).IsRequired();
             entity.Property(e => e.UnitPrice).HasPrecision(18, 2);
             entity.Property(e => e.CompareAtPrice).HasPrecision(18, 2);
@@ -1824,10 +1827,61 @@ public class AppDbContext : DbContext
             entity.HasOne(e => e.InventoryItem).WithMany().HasForeignKey(e => e.InventoryItemId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(e => e.ReceiptLine).WithMany().HasForeignKey(e => e.ReceiptLineId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne(e => e.Order).WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<Invoice>().WithMany().HasForeignKey(e => e.InvoiceId).OnDelete(DeleteBehavior.SetNull);
+            entity.Property(e => e.Ownership).HasMaxLength(10).IsRequired().HasDefaultValue(AssetOwnerships.Own);
+            entity.Property(e => e.LocationNote).HasMaxLength(200);
+            entity.Property(e => e.HealthOverride).HasMaxLength(20);
+            entity.HasOne(e => e.Customer).WithMany().HasForeignKey(e => e.CustomerId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.CustomerSite).WithMany().HasForeignKey(e => e.CustomerSiteId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<TeamMember>().WithMany().HasForeignKey(e => e.ResponsibleTeamMemberId).OnDelete(DeleteBehavior.SetNull);
             entity.HasIndex(e => new { e.InventoryItemId, e.SerialNumber }).IsUnique();
             entity.HasIndex(e => new { e.AffiliateId, e.Status });
-            entity.ToTable(t => t.HasCheckConstraint("CK_Asset_Status",
-                "\"Status\" IN ('in_stock', 'allocated', 'sold', 'returned', 'retired')"));
+            entity.HasIndex(e => new { e.AffiliateId, e.CustomerId });
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_Asset_Status",
+                    "\"Status\" IN ('in_stock', 'allocated', 'sold', 'returned', 'retired')");
+                t.HasCheckConstraint("CK_Asset_Ownership", "\"Ownership\" IN ('own', 'customer', 'rented')");
+                t.HasCheckConstraint("CK_Asset_HealthOverride", "\"HealthOverride\" IS NULL OR \"HealthOverride\" IN ('out_of_service')");
+            });
+        });
+
+        // Equipos (E1): sedes del cliente y bitácora del equipo.
+        modelBuilder.Entity<CustomerSite>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).HasMaxLength(120).IsRequired();
+            entity.Property(e => e.Address).HasMaxLength(300);
+            entity.Property(e => e.GpsLat).HasPrecision(9, 6);
+            entity.Property(e => e.GpsLng).HasPrecision(9, 6);
+            entity.Property(e => e.ContactName).HasMaxLength(120);
+            entity.Property(e => e.ContactPhone).HasMaxLength(40);
+            entity.Property(e => e.Notes).HasMaxLength(1000);
+            entity.HasOne(e => e.Affiliate).WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Customer).WithMany().HasForeignKey(e => e.CustomerId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.CustomerId, e.Name }).IsUnique();
+            entity.HasIndex(e => e.AffiliateId);
+        });
+
+        modelBuilder.Entity<AssetEvent>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Type).HasMaxLength(12).IsRequired();
+            entity.Property(e => e.Notes).HasMaxLength(1000);
+            entity.Property(e => e.CreatedBy).HasMaxLength(100);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Asset).WithMany().HasForeignKey(e => e.AssetId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Customer>().WithMany().HasForeignKey(e => e.CustomerId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<CustomerSite>().WithMany().HasForeignKey(e => e.CustomerSiteId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<Order>().WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<Invoice>().WithMany().HasForeignKey(e => e.InvoiceId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => new { e.AssetId, e.OccurredAt });
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_AssetEvent_Type",
+                    "\"Type\" IN ('received', 'sold', 'returned', 'assigned', 'moved', 'installed', 'retired', 'note')");
+                t.HasCheckConstraint("CK_AssetEvent_OneSource", "num_nonnulls(\"OrderId\", \"InvoiceId\") <= 1");
+            });
         });
 
         // ── MaalCa Comunidad (Fase 1): Recipe / RecipeIngredient / Combo / ComboServing ──

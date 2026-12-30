@@ -113,7 +113,7 @@ public static class PickupEndpoints
     {
         if (!IsOwn(ctx, id)) return Results.Forbid();
         if (!IsStaff(ctx)) return await action(null);
-        return await routes.FindDriverIdByEmailAsync(id, Email(ctx)) is { } driver ? await action(driver) : Results.NotFound();
+        return await routes.FindDriverIdAsync(id, ctx.User.FindFirst("sub")?.Value, Email(ctx)) is { } driver ? await action(driver) : Results.NotFound();
     });
 
     private static IResult OkOrNotFound<T>(T? value) where T : class => value is null ? Results.NotFound() : Results.Ok(value);
