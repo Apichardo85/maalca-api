@@ -30,6 +30,8 @@ public static class InventoryMovementReasons
     public const string Recall = "recall";
     /// <summary>Pieza usada en una orden de servicio (lleva WorkOrderId).</summary>
     public const string WorkOrder = "work_order";
+    /// <summary>Equipo que sale rentado o vuelve de una renta (lleva AssetRentalId).</summary>
+    public const string Rental = "rental";
 }
 
 /// <summary>Proveedor de mercancía. Ficha mínima: la orden de compra queda para después, sobre la misma recepción.</summary>
@@ -133,6 +135,7 @@ public static class AssetEventTypes
     public const string Note = "note";
     /// <summary>Orden de servicio terminada sobre el equipo (lleva su WorkOrderId).</summary>
     public const string Serviced = "serviced";
+    public const string Rented = "rented";
 }
 
 public static class AssetStatuses
@@ -140,6 +143,7 @@ public static class AssetStatuses
     public const string InStock = "in_stock";
     public const string Allocated = "allocated";
     public const string Sold = "sold";
+    public const string Rented = "rented";
     public const string Returned = "returned";
     public const string Retired = "retired";
 }

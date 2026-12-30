@@ -201,9 +201,10 @@ public class WorkOrderService(AppDbContext db)
             foreach (var input in r.Parts ?? Array.Empty<WorkOrderPartInput>())
                 await IssuePartAsync(affiliateId, w, input);
 
+            string? inspectionResult = null;
             if (w.QualityPlanId is { } planId)
-                await new QualityService(db).CreateInspectionAsync(affiliateId, new CreateQualityInspectionRequest(today, planId, AssetId: w.AssetId,
-                    Readings: r.Readings, HasObservations: r.HasObservations, Notes: Cut(r.ResolutionNotes, 2000), DoneByTeamMemberId: doneBy), actor, w.Id);
+                inspectionResult = (await new QualityService(db).CreateInspectionAsync(affiliateId, new CreateQualityInspectionRequest(today, planId, AssetId: w.AssetId,
+                    Readings: r.Readings, HasObservations: r.HasObservations, Notes: Cut(r.ResolutionNotes, 2000), DoneByTeamMemberId: doneBy), actor, w.Id)).Result;
 
             if (w.AssetId is { } assetId)
             {
@@ -220,6 +221,9 @@ public class WorkOrderService(AppDbContext db)
                     asset.HealthOverride = null;
                 asset.UpdatedAt = DateTime.UtcNow;
                 AddEvent(asset, AssetEventTypes.Serviced, actor, Cut($"{TypeLabel(w.Type)}{(r.ResolutionNotes is { Length: > 0 } n ? $": {n}" : "")}", 1000), w.Id);
+                // Retiro de una renta: el equipo vuelve a bodega; si su inspección no cumple, queda fuera de uso (E4).
+                if (w.Type == WorkOrderTypes.Removal && w.AssetRentalId is { } rentalId)
+                    await new RentalService(db).ReceiveFromRemovalAsync(rentalId, inspectionResult == QualityResults.Fail);
             }
 
             w.Status = WorkOrderStatuses.Done;
@@ -333,6 +337,7 @@ public class WorkOrderService(AppDbContext db)
         WorkOrderTypes.Corrective => "Correctivo",
         WorkOrderTypes.Inspection => "Inspección",
         WorkOrderTypes.Removal => "Retiro",
+        WorkOrderTypes.Delivery => "Entrega",
         _ => "Servicio",
     };
 

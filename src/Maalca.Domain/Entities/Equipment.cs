@@ -41,6 +41,7 @@ public class AssetEvent : BaseEntity
     public Guid? OrderId { get; set; }
     public Guid? InvoiceId { get; set; }
     public Guid? WorkOrderId { get; set; }
+    public Guid? AssetRentalId { get; set; }
     public Asset? Asset { get; set; }
 }
 
@@ -52,8 +53,10 @@ public static class WorkOrderTypes
     public const string Corrective = "corrective";
     public const string Inspection = "inspection";
     public const string Removal = "removal";
+    /// <summary>Entrega de un equipo rentado que no pide instalación.</summary>
+    public const string Delivery = "delivery";
 
-    public static bool IsValid(string? v) => v is Installation or Preventive or Corrective or Inspection or Removal;
+    public static bool IsValid(string? v) => v is Installation or Preventive or Corrective or Inspection or Removal or Delivery;
 }
 
 /// <summary>Estado de una orden de servicio. Abiertas: sin asignar, asignada y en curso.</summary>
@@ -89,6 +92,8 @@ public class WorkOrder : AuditableEntity
     public Guid? DoneByTeamMemberId { get; set; }
     /// <summary>Plan de Calidad a aplicar al terminar (preventivo e inspección toman el del equipo).</summary>
     public Guid? QualityPlanId { get; set; }
+    /// <summary>Renta que la originó (entrega, instalación o retiro de un equipo rentado).</summary>
+    public Guid? AssetRentalId { get; set; }
     public DateOnly? ScheduledFor { get; set; }
     public DateTime? StartedAt { get; set; }
     public DateTime? DoneAt { get; set; }
@@ -121,4 +126,61 @@ public class WorkOrderPart : BaseEntity
     public string? Notes { get; set; }
 
     public InventoryItem? InventoryItem { get; set; }
+}
+
+public static class AssetRentalCycles
+{
+    public const string Weekly = "weekly";
+    public const string Monthly = "monthly";
+
+    public static bool IsValid(string? v) => v is Weekly or Monthly;
+}
+
+/// <summary>Activa: el equipo está con el cliente. Terminada: el cliente lo devolvió (se cobra hasta EndedOn). Cancelada: se anuló sin cobros.</summary>
+public static class AssetRentalStatuses
+{
+    public const string Active = "active";
+    public const string Ended = "ended";
+    public const string Canceled = "canceled";
+}
+
+/// <summary>
+/// Renta de un equipo con serie (Equipos E4). El cobro es por periodo vencido (semanal o mensual desde StartsOn): cada
+/// periodo cerrado aparece en "Por facturar" y se factura aparte (una factura por renta y periodo) a Cuentas por cobrar.
+/// El último periodo, si la renta termina antes, se prorratea por días. El depósito se registra; no se factura.
+/// </summary>
+public class AssetRental : AuditableEntity
+{
+    public Guid AffiliateId { get; set; }
+    public Guid AssetId { get; set; }
+    public Guid CustomerId { get; set; }
+    public Guid? CustomerSiteId { get; set; }
+    public DateOnly StartsOn { get; set; }
+    /// <summary>Fin acordado (para "por vencer"); la renta sigue hasta que se termine.</summary>
+    public DateOnly? PlannedEndOn { get; set; }
+    /// <summary>Último día cobrado (el día de la devolución cuenta).</summary>
+    public DateOnly? EndedOn { get; set; }
+    public decimal Rate { get; set; }
+    public string Cycle { get; set; } = AssetRentalCycles.Monthly;
+    public decimal Deposit { get; set; }
+    public decimal? DepositReturned { get; set; }
+    public string Status { get; set; } = AssetRentalStatuses.Active;
+    public string? Notes { get; set; }
+    public bool IsDemo { get; set; }
+
+    public Asset? Asset { get; set; }
+    public Customer? Customer { get; set; }
+    public CustomerSite? CustomerSite { get; set; }
+    public ICollection<AssetRentalCharge> Charges { get; set; } = new List<AssetRentalCharge>();
+}
+
+/// <summary>Un periodo facturado de una renta. Único por renta y periodo: facturar dos veces no duplica el cobro.</summary>
+public class AssetRentalCharge : BaseEntity
+{
+    public Guid AssetRentalId { get; set; }
+    public DateOnly PeriodStart { get; set; }
+    public DateOnly PeriodEnd { get; set; }
+    public decimal Amount { get; set; }
+    public bool Prorated { get; set; }
+    public Guid? InvoiceId { get; set; }
 }

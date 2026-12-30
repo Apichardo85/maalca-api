@@ -18,7 +18,8 @@ public sealed record StockSource(
     Guid? ReceiptLineId = null,
     // Cliente que se lleva lo vendido: una unidad con serie queda a su nombre (equipos). No va al movimiento.
     Guid? CustomerId = null,
-    Guid? WorkOrderId = null)
+    Guid? WorkOrderId = null,
+    Guid? AssetRentalId = null)
 {
     public static StockSource Sale(Guid orderId, Guid? customerId = null) => new(InventoryMovementReasons.Sale, OrderId: orderId, CustomerId: customerId);
     public static StockSource PosInvoice(Guid invoiceId, Guid? customerId = null) => new(InventoryMovementReasons.PosInvoice, InvoiceId: invoiceId, CustomerId: customerId);
@@ -27,6 +28,8 @@ public sealed record StockSource(
     public static StockSource Receipt(Guid receiptLineId) => new(InventoryMovementReasons.Receipt, ReceiptLineId: receiptLineId);
     public static StockSource Adjustment() => new(InventoryMovementReasons.Adjustment);
     public static StockSource Recall() => new(InventoryMovementReasons.Recall);
+    public static StockSource Rental(Guid assetRentalId, Guid? customerId = null) =>
+        new(InventoryMovementReasons.Rental, CustomerId: customerId, AssetRentalId: assetRentalId);
     public static StockSource WorkOrder(Guid workOrderId, Guid? customerId = null) =>
         new(InventoryMovementReasons.WorkOrder, CustomerId: customerId, WorkOrderId: workOrderId);
 }
@@ -257,7 +260,7 @@ public static class StockLedger
     /// <summary>Mete a bodega una unidad con serie (ya agregada o cargada en el contexto).</summary>
     public static InventoryMovement ReceiveUnit(AppDbContext db, InventoryItem item, Asset unit, StockSource source, string? notes)
     {
-        var wasOut = unit.Status is AssetStatuses.Sold or AssetStatuses.Returned || unit.CustomerId is not null;
+        var wasOut = unit.Status is AssetStatuses.Sold or AssetStatuses.Rented or AssetStatuses.Returned || unit.CustomerId is not null;
         unit.Status = AssetStatuses.InStock;
         unit.OrderId = null;
         unit.InvoiceId = null;
@@ -273,6 +276,7 @@ public static class StockLedger
             AffiliateId = item.AffiliateId, AssetId = unit.Id, Notes = notes,
             Type = wasOut || source.Reason != InventoryMovementReasons.Receipt ? AssetEventTypes.Returned : AssetEventTypes.Received,
             OrderId = source.OrderId, InvoiceId = source.OrderId is null ? source.InvoiceId : null,
+            AssetRentalId = source.OrderId is null && source.InvoiceId is null ? source.AssetRentalId : null,
         });
         item.Quantity += 1;
         var movement = NewMovement(item, "in", 1, source, notes, null);
@@ -460,6 +464,7 @@ public static class StockLedger
             ComboServingId = source.ComboServingId,
             ReceiptLineId = source.ReceiptLineId,
             WorkOrderId = source.WorkOrderId,
+            AssetRentalId = source.AssetRentalId,
         };
         if (at is DateTime when) movement.CreatedAt = when;
         return movement;

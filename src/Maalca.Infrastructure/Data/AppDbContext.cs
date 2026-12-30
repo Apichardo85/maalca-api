@@ -31,6 +31,8 @@ public class AppDbContext : DbContext
     public DbSet<QualityReading> QualityReadings => Set<QualityReading>();
     public DbSet<WorkOrder> WorkOrders => Set<WorkOrder>();
     public DbSet<WorkOrderPart> WorkOrderParts => Set<WorkOrderPart>();
+    public DbSet<AssetRental> AssetRentals => Set<AssetRental>();
+    public DbSet<AssetRentalCharge> AssetRentalCharges => Set<AssetRentalCharge>();
     public DbSet<ProductIngredient> ProductIngredients => Set<ProductIngredient>();
     public DbSet<Recipe> Recipes => Set<Recipe>();
     public DbSet<RecipeIngredient> RecipeIngredients => Set<RecipeIngredient>();
@@ -1765,10 +1767,11 @@ public class AppDbContext : DbContext
             entity.HasOne<ComboServing>().WithMany().HasForeignKey(e => e.ComboServingId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne<InventoryReceiptLine>().WithMany().HasForeignKey(e => e.ReceiptLineId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne<WorkOrder>().WithMany().HasForeignKey(e => e.WorkOrderId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<AssetRental>().WithMany().HasForeignKey(e => e.AssetRentalId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne<InventoryMovement>().WithMany().HasForeignKey(e => e.ReversesMovementId).OnDelete(DeleteBehavior.SetNull);
             entity.HasIndex(e => new { e.AffiliateId, e.CreatedAt });
             entity.ToTable(t => t.HasCheckConstraint("CK_InventoryMovement_OneSource",
-                "num_nonnulls(\"OrderId\", \"InvoiceId\", \"DeliveryId\", \"ComboServingId\", \"ReceiptLineId\", \"WorkOrderId\") <= 1"));
+                "num_nonnulls(\"OrderId\", \"InvoiceId\", \"DeliveryId\", \"ComboServingId\", \"ReceiptLineId\", \"WorkOrderId\", \"AssetRentalId\") <= 1"));
         });
 
         modelBuilder.Entity<Supplier>(entity =>
@@ -1850,7 +1853,7 @@ public class AppDbContext : DbContext
             entity.ToTable(t =>
             {
                 t.HasCheckConstraint("CK_Asset_Status",
-                    "\"Status\" IN ('in_stock', 'allocated', 'sold', 'returned', 'retired')");
+                    "\"Status\" IN ('in_stock', 'allocated', 'sold', 'rented', 'returned', 'retired')");
                 t.HasCheckConstraint("CK_Asset_Ownership", "\"Ownership\" IN ('own', 'customer', 'rented')");
                 t.HasCheckConstraint("CK_Asset_HealthOverride", "\"HealthOverride\" IS NULL OR \"HealthOverride\" IN ('out_of_service')");
             });
@@ -1886,12 +1889,13 @@ public class AppDbContext : DbContext
             entity.HasOne<Order>().WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne<Invoice>().WithMany().HasForeignKey(e => e.InvoiceId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne<WorkOrder>().WithMany().HasForeignKey(e => e.WorkOrderId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<AssetRental>().WithMany().HasForeignKey(e => e.AssetRentalId).OnDelete(DeleteBehavior.SetNull);
             entity.HasIndex(e => new { e.AssetId, e.OccurredAt });
             entity.ToTable(t =>
             {
                 t.HasCheckConstraint("CK_AssetEvent_Type",
-                    "\"Type\" IN ('received', 'sold', 'returned', 'assigned', 'moved', 'installed', 'retired', 'note', 'serviced')");
-                t.HasCheckConstraint("CK_AssetEvent_OneSource", "num_nonnulls(\"OrderId\", \"InvoiceId\", \"WorkOrderId\") <= 1");
+                    "\"Type\" IN ('received', 'sold', 'returned', 'assigned', 'moved', 'installed', 'retired', 'note', 'serviced', 'rented')");
+                t.HasCheckConstraint("CK_AssetEvent_OneSource", "num_nonnulls(\"OrderId\", \"InvoiceId\", \"WorkOrderId\", \"AssetRentalId\") <= 1");
             });
         });
 
@@ -1976,6 +1980,7 @@ public class AppDbContext : DbContext
             entity.HasOne(e => e.Customer).WithMany().HasForeignKey(e => e.CustomerId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne(e => e.CustomerSite).WithMany().HasForeignKey(e => e.CustomerSiteId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne(e => e.QualityPlan).WithMany().HasForeignKey(e => e.QualityPlanId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<AssetRental>().WithMany().HasForeignKey(e => e.AssetRentalId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne<TeamMember>().WithMany().HasForeignKey(e => e.AssignedTeamMemberId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne<TeamMember>().WithMany().HasForeignKey(e => e.DoneByTeamMemberId).OnDelete(DeleteBehavior.SetNull);
             entity.HasIndex(e => new { e.AffiliateId, e.Status });
@@ -1985,7 +1990,7 @@ public class AppDbContext : DbContext
                 .HasDatabaseName("IX_WorkOrders_OneOpenPerAsset");
             entity.ToTable(t =>
             {
-                t.HasCheckConstraint("CK_WorkOrder_Type", "\"Type\" IN ('installation', 'preventive', 'corrective', 'inspection', 'removal')");
+                t.HasCheckConstraint("CK_WorkOrder_Type", "\"Type\" IN ('installation', 'preventive', 'corrective', 'inspection', 'removal', 'delivery')");
                 t.HasCheckConstraint("CK_WorkOrder_Status", "\"Status\" IN ('unassigned', 'assigned', 'in_progress', 'done', 'canceled')");
             });
         });
@@ -1999,6 +2004,40 @@ public class AppDbContext : DbContext
             entity.HasOne<InventoryLot>().WithMany().HasForeignKey(e => e.InventoryLotId).OnDelete(DeleteBehavior.SetNull);
             entity.HasIndex(e => e.WorkOrderId);
             entity.ToTable(t => t.HasCheckConstraint("CK_WorkOrderPart_Quantity", "\"Quantity\" > 0"));
+        });
+
+        // Rentas de equipos (Equipos E4): un periodo se cobra una sola vez (índice único por renta y periodo) y un equipo
+        // tiene como mucho una renta activa (índice único filtrado).
+        modelBuilder.Entity<AssetRental>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Rate).HasPrecision(18, 2);
+            entity.Property(e => e.Deposit).HasPrecision(18, 2);
+            entity.Property(e => e.DepositReturned).HasPrecision(18, 2);
+            entity.Property(e => e.Cycle).HasMaxLength(10).IsRequired();
+            entity.Property(e => e.Status).HasMaxLength(10).IsRequired();
+            entity.Property(e => e.Notes).HasMaxLength(1000);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Asset).WithMany().HasForeignKey(e => e.AssetId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.Customer).WithMany().HasForeignKey(e => e.CustomerId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(e => e.CustomerSite).WithMany().HasForeignKey(e => e.CustomerSiteId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => new { e.AffiliateId, e.Status });
+            entity.HasIndex(e => e.AssetId).IsUnique().HasFilter("\"Status\" = 'active'").HasDatabaseName("IX_AssetRentals_OneActivePerAsset");
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_AssetRental_Cycle", "\"Cycle\" IN ('weekly', 'monthly')");
+                t.HasCheckConstraint("CK_AssetRental_Status", "\"Status\" IN ('active', 'ended', 'canceled')");
+                t.HasCheckConstraint("CK_AssetRental_Amounts", "\"Rate\" > 0 AND \"Deposit\" >= 0 AND (\"DepositReturned\" IS NULL OR \"DepositReturned\" >= 0)");
+            });
+        });
+        modelBuilder.Entity<AssetRentalCharge>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Amount).HasPrecision(18, 2);
+            entity.HasOne<AssetRental>().WithMany(r => r.Charges).HasForeignKey(e => e.AssetRentalId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Invoice>().WithMany().HasForeignKey(e => e.InvoiceId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => new { e.AssetRentalId, e.PeriodStart }).IsUnique();
+            entity.HasIndex(e => e.InvoiceId);
         });
 
         // ── MaalCa Comunidad (Fase 1): Recipe / RecipeIngredient / Combo / ComboServing ──

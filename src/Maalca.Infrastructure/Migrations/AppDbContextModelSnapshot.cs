@@ -1240,7 +1240,7 @@ namespace Maalca.Infrastructure.Migrations
 
                             t.HasCheckConstraint("CK_Asset_Ownership", "\"Ownership\" IN ('own', 'customer', 'rented')");
 
-                            t.HasCheckConstraint("CK_Asset_Status", "\"Status\" IN ('in_stock', 'allocated', 'sold', 'returned', 'retired')");
+                            t.HasCheckConstraint("CK_Asset_Status", "\"Status\" IN ('in_stock', 'allocated', 'sold', 'rented', 'returned', 'retired')");
                         });
                 });
 
@@ -1254,6 +1254,9 @@ namespace Maalca.Infrastructure.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("AssetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AssetRentalId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAt")
@@ -1297,6 +1300,8 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.HasIndex("AffiliateId");
 
+                    b.HasIndex("AssetRentalId");
+
                     b.HasIndex("CustomerId");
 
                     b.HasIndex("CustomerSiteId");
@@ -1311,10 +1316,142 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.ToTable("AssetEvents", t =>
                         {
-                            t.HasCheckConstraint("CK_AssetEvent_OneSource", "num_nonnulls(\"OrderId\", \"InvoiceId\", \"WorkOrderId\") <= 1");
+                            t.HasCheckConstraint("CK_AssetEvent_OneSource", "num_nonnulls(\"OrderId\", \"InvoiceId\", \"WorkOrderId\", \"AssetRentalId\") <= 1");
 
-                            t.HasCheckConstraint("CK_AssetEvent_Type", "\"Type\" IN ('received', 'sold', 'returned', 'assigned', 'moved', 'installed', 'retired', 'note', 'serviced')");
+                            t.HasCheckConstraint("CK_AssetEvent_Type", "\"Type\" IN ('received', 'sold', 'returned', 'assigned', 'moved', 'installed', 'retired', 'note', 'serviced', 'rented')");
                         });
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.AssetRental", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AffiliateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AssetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CustomerSiteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Cycle")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<decimal>("Deposit")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal?>("DepositReturned")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateOnly?>("EndedOn")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("IsDemo")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateOnly?>("PlannedEndOn")
+                        .HasColumnType("date");
+
+                    b.Property<decimal>("Rate")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateOnly>("StartsOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssetId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_AssetRentals_OneActivePerAsset")
+                        .HasFilter("\"Status\" = 'active'");
+
+                    b.HasIndex("CustomerId");
+
+                    b.HasIndex("CustomerSiteId");
+
+                    b.HasIndex("AffiliateId", "Status");
+
+                    b.ToTable("AssetRentals", t =>
+                        {
+                            t.HasCheckConstraint("CK_AssetRental_Amounts", "\"Rate\" > 0 AND \"Deposit\" >= 0 AND (\"DepositReturned\" IS NULL OR \"DepositReturned\" >= 0)");
+
+                            t.HasCheckConstraint("CK_AssetRental_Cycle", "\"Cycle\" IN ('weekly', 'monthly')");
+
+                            t.HasCheckConstraint("CK_AssetRental_Status", "\"Status\" IN ('active', 'ended', 'canceled')");
+                        });
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.AssetRentalCharge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("AssetRentalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("InvoiceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("PeriodEnd")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("PeriodStart")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("Prorated")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InvoiceId");
+
+                    b.HasIndex("AssetRentalId", "PeriodStart")
+                        .IsUnique();
+
+                    b.ToTable("AssetRentalCharges");
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.AuditLogEntry", b =>
@@ -4232,6 +4369,9 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<Guid?>("AssetId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("AssetRentalId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("ComboServingId")
                         .HasColumnType("uuid");
 
@@ -4284,6 +4424,8 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.HasIndex("AssetId");
 
+                    b.HasIndex("AssetRentalId");
+
                     b.HasIndex("ComboServingId");
 
                     b.HasIndex("DeliveryId");
@@ -4306,7 +4448,7 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.ToTable("InventoryMovements", t =>
                         {
-                            t.HasCheckConstraint("CK_InventoryMovement_OneSource", "num_nonnulls(\"OrderId\", \"InvoiceId\", \"DeliveryId\", \"ComboServingId\", \"ReceiptLineId\", \"WorkOrderId\") <= 1");
+                            t.HasCheckConstraint("CK_InventoryMovement_OneSource", "num_nonnulls(\"OrderId\", \"InvoiceId\", \"DeliveryId\", \"ComboServingId\", \"ReceiptLineId\", \"WorkOrderId\", \"AssetRentalId\") <= 1");
                         });
                 });
 
@@ -9900,6 +10042,9 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<Guid?>("AssetId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("AssetRentalId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("AssignedTeamMemberId")
                         .HasColumnType("uuid");
 
@@ -9982,6 +10127,8 @@ namespace Maalca.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AssetRentalId");
+
                     b.HasIndex("CustomerId");
 
                     b.HasIndex("CustomerSiteId");
@@ -10003,7 +10150,7 @@ namespace Maalca.Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("CK_WorkOrder_Status", "\"Status\" IN ('unassigned', 'assigned', 'in_progress', 'done', 'canceled')");
 
-                            t.HasCheckConstraint("CK_WorkOrder_Type", "\"Type\" IN ('installation', 'preventive', 'corrective', 'inspection', 'removal')");
+                            t.HasCheckConstraint("CK_WorkOrder_Type", "\"Type\" IN ('installation', 'preventive', 'corrective', 'inspection', 'removal', 'delivery')");
                         });
                 });
 
@@ -10728,6 +10875,11 @@ namespace Maalca.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Maalca.Domain.Entities.AssetRental", null)
+                        .WithMany()
+                        .HasForeignKey("AssetRentalId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Maalca.Domain.Entities.Customer", null)
                         .WithMany()
                         .HasForeignKey("CustomerId")
@@ -10754,6 +10906,52 @@ namespace Maalca.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Asset");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.AssetRental", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", null)
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.Asset", "Asset")
+                        .WithMany()
+                        .HasForeignKey("AssetId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.Customer", "Customer")
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.CustomerSite", "CustomerSite")
+                        .WithMany()
+                        .HasForeignKey("CustomerSiteId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Asset");
+
+                    b.Navigation("Customer");
+
+                    b.Navigation("CustomerSite");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.AssetRentalCharge", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.AssetRental", null)
+                        .WithMany("Charges")
+                        .HasForeignKey("AssetRentalId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.Invoice", null)
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.AuditLogEntry", b =>
@@ -11350,6 +11548,11 @@ namespace Maalca.Infrastructure.Migrations
                     b.HasOne("Maalca.Domain.Entities.Asset", "Asset")
                         .WithMany()
                         .HasForeignKey("AssetId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.AssetRental", null)
+                        .WithMany()
+                        .HasForeignKey("AssetRentalId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Maalca.Domain.Entities.ComboServing", null)
@@ -12683,6 +12886,11 @@ namespace Maalca.Infrastructure.Migrations
                         .HasForeignKey("AssetId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("Maalca.Domain.Entities.AssetRental", null)
+                        .WithMany()
+                        .HasForeignKey("AssetRentalId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Maalca.Domain.Entities.TeamMember", null)
                         .WithMany()
                         .HasForeignKey("AssignedTeamMemberId")
@@ -12852,6 +13060,11 @@ namespace Maalca.Infrastructure.Migrations
                     b.Navigation("TeamMembers");
 
                     b.Navigation("Users");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.AssetRental", b =>
+                {
+                    b.Navigation("Charges");
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.ChangeSet", b =>

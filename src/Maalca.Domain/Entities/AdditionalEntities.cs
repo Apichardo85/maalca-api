@@ -197,6 +197,7 @@ public class InventoryMovement : BaseEntity
     public Guid? ComboServingId { get; set; }
     public Guid? ReceiptLineId { get; set; }
     public Guid? WorkOrderId { get; set; }
+    public Guid? AssetRentalId { get; set; }
     /// <summary>Movimiento que este deshace (devolución al cancelar).</summary>
     public Guid? ReversesMovementId { get; set; }
 
