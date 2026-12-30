@@ -181,12 +181,12 @@ public class PlatformAdminService : IPlatformAdminService
                 ModuleAccess.ComputeActive(a, rules, addOnKeys[a.Id]).ToList(), a.ScreensOnly,
                 ModuleAccess.ParseCourtesy(a.ModulosCortesia).ToList(), ModuleAccess.PublicTierName(ModuleAccess.GetEffectiveTier(a)),
             ModuleCatalog.FilterActive(a.ModulosActivos, a.BusinessType.ToString()).ToList(), a.IsFeatured,
-                a.BillingExemptReason?.ToString(), a.BillingExemptNote, a.BillingExemptAt));
+                a.BillingExemptReason?.ToString(), a.BillingExemptNote, a.BillingExemptAt, a.IsPlatformDemo));
         }
         return result;
     }
 
-    public async Task<PlatformAffiliateSummaryDto> SetAffiliateStatusAsync(Guid affiliateId, bool? published, bool? active, bool? isFeatured = null)
+    public async Task<PlatformAffiliateSummaryDto> SetAffiliateStatusAsync(Guid affiliateId, bool? published, bool? active, bool? isFeatured = null, bool? isPlatformDemo = null)
     {
         var affiliate = await _context.Affiliates.FindAsync(affiliateId)
             ?? throw new InvalidOperationException("Ese negocio no existe.");
@@ -194,6 +194,7 @@ public class PlatformAdminService : IPlatformAdminService
         if (published.HasValue) affiliate.Published = published.Value;
         if (active.HasValue) affiliate.IsActive = active.Value;
         if (isFeatured.HasValue) affiliate.IsFeatured = isFeatured.Value;
+        if (isPlatformDemo.HasValue) affiliate.IsPlatformDemo = isPlatformDemo.Value;
         affiliate.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
 
@@ -220,7 +221,7 @@ public class PlatformAdminService : IPlatformAdminService
             (await ModuleAccess.GetActiveModulesAsync(_context, affiliate)).ToList(), affiliate.ScreensOnly,
             ModuleAccess.ParseCourtesy(affiliate.ModulosCortesia).ToList(), ModuleAccess.PublicTierName(ModuleAccess.GetEffectiveTier(affiliate)),
             ModuleCatalog.FilterActive(affiliate.ModulosActivos, affiliate.BusinessType.ToString()).ToList(), affiliate.IsFeatured,
-            affiliate.BillingExemptReason?.ToString(), affiliate.BillingExemptNote, affiliate.BillingExemptAt);
+            affiliate.BillingExemptReason?.ToString(), affiliate.BillingExemptNote, affiliate.BillingExemptAt, affiliate.IsPlatformDemo);
     }
 
     /// <summary>
@@ -265,7 +266,7 @@ public class PlatformAdminService : IPlatformAdminService
             (await ModuleAccess.GetActiveModulesAsync(_context, affiliate)).ToList(), affiliate.ScreensOnly,
             ModuleAccess.ParseCourtesy(affiliate.ModulosCortesia).ToList(), ModuleAccess.PublicTierName(ModuleAccess.GetEffectiveTier(affiliate)),
             ModuleCatalog.FilterActive(affiliate.ModulosActivos, affiliate.BusinessType.ToString()).ToList(), affiliate.IsFeatured,
-            affiliate.BillingExemptReason?.ToString(), affiliate.BillingExemptNote, affiliate.BillingExemptAt);
+            affiliate.BillingExemptReason?.ToString(), affiliate.BillingExemptNote, affiliate.BillingExemptAt, affiliate.IsPlatformDemo);
     }
 
     /// <summary>
@@ -445,7 +446,7 @@ public class PlatformAdminService : IPlatformAdminService
             (await ModuleAccess.GetActiveModulesAsync(_context, affiliate)).ToList(), affiliate.ScreensOnly,
             ModuleAccess.ParseCourtesy(affiliate.ModulosCortesia).ToList(), ModuleAccess.PublicTierName(ModuleAccess.GetEffectiveTier(affiliate)),
             ModuleCatalog.FilterActive(affiliate.ModulosActivos, affiliate.BusinessType.ToString()).ToList(), affiliate.IsFeatured,
-            affiliate.BillingExemptReason?.ToString(), affiliate.BillingExemptNote, affiliate.BillingExemptAt);
+            affiliate.BillingExemptReason?.ToString(), affiliate.BillingExemptNote, affiliate.BillingExemptAt, affiliate.IsPlatformDemo);
     }
 
     /// <summary>
@@ -492,7 +493,7 @@ public class PlatformAdminService : IPlatformAdminService
             (await ModuleAccess.GetActiveModulesAsync(_context, affiliate)).ToList(), affiliate.ScreensOnly,
             ModuleAccess.ParseCourtesy(affiliate.ModulosCortesia).ToList(), ModuleAccess.PublicTierName(ModuleAccess.GetEffectiveTier(affiliate)),
             ModuleCatalog.FilterActive(affiliate.ModulosActivos, affiliate.BusinessType.ToString()).ToList(), affiliate.IsFeatured,
-            affiliate.BillingExemptReason?.ToString(), affiliate.BillingExemptNote, affiliate.BillingExemptAt);
+            affiliate.BillingExemptReason?.ToString(), affiliate.BillingExemptNote, affiliate.BillingExemptAt, affiliate.IsPlatformDemo);
     }
 
     /// <summary>

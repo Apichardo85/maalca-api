@@ -110,6 +110,10 @@ public class Affiliate : BaseEntity
 
     // Curación manual (por SQL) de qué afiliados aparecen en la home de MaalCa.
     public bool IsFeatured { get; set; } = false;
+
+    // Espacio demo de MaalCa (no un cliente): lo único de un afiliado que la home nueva enlaza, desde la
+    // pestaña de su tipo de negocio ("Ver demo en vivo"). Se marca desde /ops/negocios; solo Owner.
+    public bool IsPlatformDemo { get; set; } = false;
     [NotVersioned] public string? StripeCustomerId { get; set; }
     [NotVersioned] public string? StripeSubscriptionId { get; set; }
     public DateTime? PlanStartedAt { get; set; }

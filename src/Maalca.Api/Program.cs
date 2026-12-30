@@ -162,6 +162,8 @@ Maalca.Api.Endpoints.SupportEndpoints.AddSupportServices(builder.Services);
 Maalca.Api.Endpoints.ChangeHistoryEndpoints.AddChangeHistoryServices(builder.Services);
 Maalca.Api.Endpoints.AffiliateAddOnEndpoints.AddAffiliateAddOnServices(builder.Services);
 Maalca.Api.Endpoints.PlatformSettingsEndpoints.AddPlatformSettingsServices(builder.Services);
+// Home nueva de maalca.com: contenido de plataforma editable desde /ops/sitio (ver Endpoints/PlatformSiteEndpoints.cs).
+Maalca.Api.Endpoints.PlatformSiteEndpoints.AddPlatformSiteServices(builder.Services);
 Maalca.Api.Endpoints.PrintSaleEndpoints.AddPrintSaleServices(builder.Services);
 Maalca.Api.Endpoints.EmbarquesEndpoints.AddEmbarquesServices(builder.Services);
 Maalca.Api.Endpoints.PickupEndpoints.AddPickupServices(builder.Services);
@@ -380,7 +382,7 @@ app.MapPatch("/api/ops/affiliates/{affiliateId:guid}", async (
 
     try
     {
-        var result = await opsService.SetAffiliateStatusAsync(affiliateId, request.Published, request.Active, request.IsFeatured);
+        var result = await opsService.SetAffiliateStatusAsync(affiliateId, request.Published, request.Active, request.IsFeatured, request.IsPlatformDemo);
         return Results.Ok(result);
     }
     catch (InvalidOperationException ex)
@@ -6517,6 +6519,7 @@ Maalca.Api.Endpoints.SupportEndpoints.MapSupportEndpoints(app);
 Maalca.Api.Endpoints.ChangeHistoryEndpoints.MapChangeHistoryEndpoints(app);
 Maalca.Api.Endpoints.AffiliateAddOnEndpoints.MapAffiliateAddOnEndpoints(app);
 Maalca.Api.Endpoints.PlatformSettingsEndpoints.MapPlatformSettingsEndpoints(app);
+Maalca.Api.Endpoints.PlatformSiteEndpoints.MapPlatformSiteEndpoints(app);
 Maalca.Api.Endpoints.PrintSaleEndpoints.MapPrintSaleEndpoints(app);
 Maalca.Api.Endpoints.EmbarquesEndpoints.MapEmbarquesEndpoints(app);
 Maalca.Api.Endpoints.PickupEndpoints.MapPickupEndpoints(app);

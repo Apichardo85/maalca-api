@@ -47,7 +47,9 @@ public record PlatformAffiliateSummaryDto(
     /// Exoneración de cobro: "Community" | "Courtesy" | null. Ver BillingExemptReason.
     string? BillingExemptReason = null,
     string? BillingExemptNote = null,
-    DateTime? BillingExemptAt = null);
+    DateTime? BillingExemptAt = null,
+    /// Espacio demo de MaalCa (lo enlaza la home nueva desde la pestaña de su tipo). Ver Affiliate.IsPlatformDemo.
+    bool IsPlatformDemo = false);
 
 /// <summary>Exonerar el cobro de un negocio desde /ops. Reason: "Community" | "Courtesy". Plan: el que usa mientras
 /// esté exonerado ("Entrepreneur" = Growth, "Enterprise" = Professional); no puede ser Free.</summary>
@@ -66,7 +68,7 @@ public record SetAffiliateModulesRequest(List<string> Modules);
 
 public record ImpersonationSessionDto(Guid AffiliateId, string Slug, string Name, DateTime ExpiresAt);
 
-public record SetAffiliateStatusRequest(bool? Published, bool? Active, bool? IsFeatured = null);
+public record SetAffiliateStatusRequest(bool? Published, bool? Active, bool? IsFeatured = null, bool? IsPlatformDemo = null);
 
 /// <summary>Cambio manual de tier desde /ops — MaalCa puede mover un negocio de Gratis a
 /// Emprendedor/Enterprise (o al revés) sin pasar por Stripe, ej. cortesía, negociación directa,

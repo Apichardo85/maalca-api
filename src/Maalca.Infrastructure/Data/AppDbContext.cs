@@ -63,6 +63,11 @@ public class AppDbContext : DbContext
     public DbSet<PlatformAddOn> PlatformAddOns => Set<PlatformAddOn>();
     public DbSet<AffiliateAddOn> AffiliateAddOns => Set<AffiliateAddOn>();
     public DbSet<PlatformContent> PlatformContents => Set<PlatformContent>();
+    public DbSet<PlatformMedia> PlatformMedia => Set<PlatformMedia>();
+    public DbSet<BusinessTypeShowcase> BusinessTypeShowcases => Set<BusinessTypeShowcase>();
+    public DbSet<PlatformFeature> PlatformFeatures => Set<PlatformFeature>();
+    public DbSet<PlatformFaq> PlatformFaqs => Set<PlatformFaq>();
+    public DbSet<PlatformSection> PlatformSections => Set<PlatformSection>();
     public DbSet<ProspectIntake> ProspectIntakes => Set<ProspectIntake>();
     public DbSet<ModulePlanRule> ModulePlanRules => Set<ModulePlanRule>();
     public DbSet<ModulePricing> ModulePricings => Set<ModulePricing>();
@@ -611,6 +616,67 @@ public class AppDbContext : DbContext
             entity.HasIndex(e => e.Key).IsUnique();
             entity.Property(e => e.Es).HasMaxLength(4000);
             entity.Property(e => e.En).HasMaxLength(4000);
+            entity.Property(e => e.UpdatedBy).HasMaxLength(255);
+        });
+
+        // Contenido de plataforma de la home de maalca.com (/ops/sitio). Sin AffiliateId: la home no lee
+        // clientes; el único enlace a un afiliado es el espacio demo, por FK.
+        modelBuilder.Entity<PlatformMedia>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Kind).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.Property(e => e.Lang).HasMaxLength(2);
+            entity.Property(e => e.Url).HasMaxLength(1000);
+            entity.Property(e => e.YouTubeId).HasMaxLength(11);
+            entity.Property(e => e.PosterUrl).HasMaxLength(1000);
+            entity.Property(e => e.AltEs).HasMaxLength(300);
+            entity.Property(e => e.AltEn).HasMaxLength(300);
+            entity.Property(e => e.UpdatedBy).HasMaxLength(255);
+        });
+
+        modelBuilder.Entity<BusinessTypeShowcase>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.HasIndex(e => e.BusinessType).IsUnique();
+            entity.Property(e => e.TitleEs).HasMaxLength(160);
+            entity.Property(e => e.TitleEn).HasMaxLength(160);
+            entity.Property(e => e.SummaryEs).HasMaxLength(1200);
+            entity.Property(e => e.SummaryEn).HasMaxLength(1200);
+            entity.Property(e => e.UpdatedBy).HasMaxLength(255);
+            entity.HasOne(e => e.VideoEs).WithMany().HasForeignKey(e => e.VideoEsId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.VideoEn).WithMany().HasForeignKey(e => e.VideoEnId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.DemoAffiliate).WithMany().HasForeignKey(e => e.DemoAffiliateId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<PlatformFeature>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Group).HasConversion<string>().HasMaxLength(20).IsRequired();
+            entity.HasIndex(e => new { e.Group, e.SortOrder });
+            entity.Property(e => e.TitleEs).HasMaxLength(160);
+            entity.Property(e => e.TitleEn).HasMaxLength(160);
+            entity.Property(e => e.TextEs).HasMaxLength(1200);
+            entity.Property(e => e.TextEn).HasMaxLength(1200);
+            entity.Property(e => e.VisibleCountries).HasMaxLength(200);
+            entity.Property(e => e.UpdatedBy).HasMaxLength(255);
+            entity.HasOne(e => e.Media).WithMany().HasForeignKey(e => e.MediaId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<PlatformFaq>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.QuestionEs).HasMaxLength(300);
+            entity.Property(e => e.QuestionEn).HasMaxLength(300);
+            entity.Property(e => e.AnswerEs).HasMaxLength(2000);
+            entity.Property(e => e.AnswerEn).HasMaxLength(2000);
+            entity.Property(e => e.UpdatedBy).HasMaxLength(255);
+        });
+
+        modelBuilder.Entity<PlatformSection>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Section).HasConversion<string>().HasMaxLength(30).IsRequired();
+            entity.HasIndex(e => e.Section).IsUnique();
             entity.Property(e => e.UpdatedBy).HasMaxLength(255);
         });
 
