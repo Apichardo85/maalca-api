@@ -361,6 +361,9 @@ public partial class RouteService
             return new DeliveryProof(name, signature, photos);
         }
 
+        /// <summary>Hay firma o foto: alcanza para registrar una entrega que es solo constancia (sin productos ni cobro).</summary>
+        public bool HasEvidence => SignatureUrl is not null || Photos.Count > 0;
+
         public void ApplyTo(Delivery d)
         {
             d.SignedByName = SignedByName;

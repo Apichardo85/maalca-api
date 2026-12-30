@@ -480,8 +480,9 @@ public partial class RouteService : IRouteService
         if (payMethod is not ("cash" or "transfer"))
             throw new ArgumentException("Método de pago inválido (cash o transfer).");
 
-        if (items.Count == 0 && lines.Count == 0 && payAmount is null)
-            throw new ArgumentException("Registra al menos un producto, un envase o un cobro.");
+        // Una entrega puede ser solo la constancia (firma, foto o quién recibió): muchos negocios no venden en la puerta.
+        if (items.Count == 0 && lines.Count == 0 && payAmount is null && !proof.HasEvidence && string.IsNullOrWhiteSpace(r.ReceivedBy))
+            throw new ArgumentException("Registra al menos un producto, un envase, un cobro o la prueba de entrega (firma, foto o quién recibió).");
 
         if (lines.Count > 0)
         {

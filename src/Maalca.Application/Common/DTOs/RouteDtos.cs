@@ -19,7 +19,11 @@ public record RouteStopDto(
     Guid? OrderId = null, string? OrderCode = null,
     Guid? WorkOrderId = null, string? WorkOrderType = null, string? WorkOrderStatus = null, string? WorkOrderTitle = null,
     string? SiteName = null,
-    decimal? OrderAmountDue = null);
+    decimal? OrderAmountDue = null,
+    StopProofDto? Proof = null);
+
+/// <summary>Prueba de la entrega de una parada: quién recibió, la firma y las fotos. Null si la parada no tiene constancia.</summary>
+public record StopProofDto(Guid DeliveryId, DateTime DeliveredAt, string? ReceivedBy, string? SignedByName, string? SignatureUrl, IReadOnlyList<string> Photos);
 
 public record RouteDto(
     Guid Id, string Name, DateOnly RouteDate,

@@ -211,20 +211,42 @@ public partial class RouteService
 
     // ── Lectura ──────────────────────────────────────────────────────────────
 
-    /// <summary>Solicitudes de las paradas y si toca enmascarar el teléfono al cerrar. Sin recogidas no toca la base.</summary>
-    private sealed record PickupContext(Dictionary<Guid, PickupRequest> Requests, EmbarquesSettingsDto Settings)
+    /// <summary>
+    /// Lo que la lectura de paradas necesita además de la parada: las solicitudes de recogida (y si toca enmascarar el teléfono)
+    /// y la prueba de entrega de las paradas atendidas. Sin recogidas ni paradas atendidas no toca la base.
+    /// </summary>
+    private sealed record PickupContext(Dictionary<Guid, PickupRequest> Requests, EmbarquesSettingsDto Settings, Dictionary<Guid, StopProofDto>? Proofs = null)
     {
         public static readonly PickupContext Empty = new(new(), EmbarquesSettings.Defaults);
     }
 
     private async Task<PickupContext> LoadPickupsAsync(Guid affiliateId, IEnumerable<RouteStop> stops)
     {
-        var ids = stops.Where(s => s.PickupRequestId.HasValue).Select(s => s.PickupRequestId!.Value).ToList();
-        if (ids.Count == 0) return PickupContext.Empty;
+        var list = stops as IReadOnlyCollection<RouteStop> ?? stops.ToList();
+        var proofs = await LoadProofsAsync(affiliateId, list);
+        var ids = list.Where(s => s.PickupRequestId.HasValue).Select(s => s.PickupRequestId!.Value).ToList();
+        if (ids.Count == 0) return proofs.Count == 0 ? PickupContext.Empty : PickupContext.Empty with { Proofs = proofs };
         var requests = await _db.PickupRequests.AsNoTracking().Include(p => p.Lines).ThenInclude(l => l.CargoRate).Include(p => p.DestinationZone)
             .Where(p => p.AffiliateId == affiliateId && ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
         var settings = await _db.Affiliates.AsNoTracking().Where(a => a.Id == affiliateId).Select(a => a.Settings).FirstOrDefaultAsync();
-        return new PickupContext(requests, EmbarquesSettings.Parse(settings));
+        return new PickupContext(requests, EmbarquesSettings.Parse(settings), proofs);
+    }
+
+    /// <summary>Constancia de cada parada atendida: la entrega más reciente con quién recibió, firma o fotos. Por llave de parada.</summary>
+    private async Task<Dictionary<Guid, StopProofDto>> LoadProofsAsync(Guid affiliateId, IReadOnlyCollection<RouteStop> stops)
+    {
+        var visited = stops.Where(s => s.Status == "visited").Select(s => s.Id).ToList();
+        if (visited.Count == 0) return new();
+        var rows = await _db.Deliveries.AsNoTracking()
+            .Where(d => d.AffiliateId == affiliateId && visited.Contains(d.RouteStopId)
+                && ((d.ReceivedBy != null && d.ReceivedBy != "") || d.SignatureUrl != null || d.PhotosJson != null))
+            .Select(d => new { d.Id, d.RouteStopId, d.DeliveredAt, d.ReceivedBy, d.SignedByName, d.SignatureUrl, d.PhotosJson })
+            .ToListAsync();
+        return rows.GroupBy(d => d.RouteStopId).ToDictionary(g => g.Key, g =>
+        {
+            var d = g.OrderByDescending(x => x.DeliveredAt).First();
+            return new StopProofDto(d.Id, d.DeliveredAt, d.ReceivedBy, d.SignedByName, d.SignatureUrl, DeliveryProof.PhotosFrom(d.PhotosJson) ?? Array.Empty<string>());
+        });
     }
 
     private static RouteStopDto StopDto(RouteStop s, Customer? c, PickupContext pickups)
@@ -233,7 +255,7 @@ public partial class RouteService
         {
             var phone = s.Status != "pending" && pickups.Settings.HidePhoneOnClose ? Pickups.MaskPhone(p.SenderPhone) : p.SenderPhone;
             return new RouteStopDto(s.Id, null, p.SenderName, phone, p.SenderAddress, s.SortOrder, s.Status, s.VisitedAt, s.Notes,
-                s.ArrivedAt, s.DepartedAt, null, null, s.Kind, p.Id, p.Code);
+                s.ArrivedAt, s.DepartedAt, null, null, s.Kind, p.Id, p.Code, Proof: pickups.Proofs?.GetValueOrDefault(s.Id));
         }
         // Parada de servicio: la sede de la orden manda en la dirección y el punto (equipo instalado en una sucursal).
         var site = s.WorkOrder?.CustomerSite;
@@ -244,7 +266,8 @@ public partial class RouteService
             WorkOrderId: s.WorkOrderId, WorkOrderType: s.WorkOrder?.Type, WorkOrderStatus: s.WorkOrder?.Status,
             WorkOrderTitle: s.WorkOrder?.Title, SiteName: site?.Name,
             // Pedido con pago contra entrega aún sin cobrar: lo que el chofer cobra en la puerta. Si ya está pagado, nada.
-            OrderAmountDue: s.Order is { } o && o.PaymentMethod == OrderService.PayAtPickupMethod && o.CollectedAt is null ? o.Total : null);
+            OrderAmountDue: s.Order is { } o && o.PaymentMethod == OrderService.PayAtPickupMethod && o.CollectedAt is null ? o.Total : null,
+            Proof: pickups.Proofs?.GetValueOrDefault(s.Id));
     }
 
     /// <summary>Lo declarado y lo registrado de cada recogida, más el tarifario y las formas de cobro, para la hoja del chofer.</summary>

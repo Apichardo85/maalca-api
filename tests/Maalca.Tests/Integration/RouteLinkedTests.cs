@@ -114,6 +114,41 @@ public class RouteLinkedTests(TestDatabase database) : IClassFixture<TestDatabas
             Assert.Equal(s.CustomerId, delivered.CustomerId);
             Assert.Equal("visited", (await db.RouteStops.SingleAsync(x => x.RouteId == routeId)).Status);
         }
+
+        // La constancia se ve en el detalle de la ruta del panel, por llave de parada.
+        await using (var db = database.NewContext())
+        {
+            var proof = (await TestDatabase.Routes(db).GetRouteAsync(s.Aid, routeId))!.Stops.Single().Proof;
+            Assert.NotNull(proof);
+            Assert.Equal("Ana Pérez", proof!.SignedByName);
+            Assert.Equal("https://media.test/firma.png", proof.SignatureUrl);
+            Assert.Single(proof.Photos);
+        }
+    }
+
+    [DbFact]
+    public async Task A_plain_stop_can_be_delivered_with_only_the_proof()
+    {
+        var s = await NewStoreAsync();
+        var routeId = await NewRouteAsync(s);
+        await using var db = database.NewContext();
+        var routes = TestDatabase.Routes(db);
+        await routes.UpdateRouteAsync(s.Aid, routeId, new UpsertRouteRequest("Ruta Este", DateOnly.FromDateTime(DateTime.UtcNow),
+            DriverId: s.DriverId, CustomerIds: new[] { s.CustomerId }), "test");
+        await routes.StartRouteAsync(s.Aid, routeId, new StartRouteRequest(), "test");
+        var stopId = (await routes.GetRouteAsync(s.Aid, routeId))!.Stops.Single().Id;
+
+        // Sin nada que conste, sigue rechazada.
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            routes.RegisterDeliveryAsync(s.Aid, routeId, stopId, new RegisterDeliveryRequest(), "test", "Chofer Uno"));
+        var result = await routes.RegisterDeliveryAsync(s.Aid, routeId, stopId, new RegisterDeliveryRequest(
+            ReceivedBy: "Recepción", SignedByName: "Luis Gómez", SignatureUrl: "https://media.test/firma2.png"), "test", "Chofer Uno");
+        Assert.NotNull(result);
+        Assert.Empty(result!.Delivery.Items);
+        var stop = (await routes.GetRouteAsync(s.Aid, routeId))!.Stops.Single();
+        Assert.Equal("visited", stop.Status);
+        Assert.Equal("Recepción", stop.Proof!.ReceivedBy);
+        Assert.Empty(stop.Proof.Photos);
     }
 
     [DbFact]
