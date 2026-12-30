@@ -28,6 +28,8 @@ public static class InventoryMovementReasons
     public const string Adjustment = "adjustment";
     public const string Reversal = "reversal";
     public const string Recall = "recall";
+    /// <summary>Pieza usada en una orden de servicio (lleva WorkOrderId).</summary>
+    public const string WorkOrder = "work_order";
 }
 
 /// <summary>Proveedor de mercancía. Ficha mínima: la orden de compra queda para después, sobre la misma recepción.</summary>
@@ -129,6 +131,8 @@ public static class AssetEventTypes
     public const string Installed = "installed";
     public const string Retired = "retired";
     public const string Note = "note";
+    /// <summary>Orden de servicio terminada sobre el equipo (lleva su WorkOrderId).</summary>
+    public const string Serviced = "serviced";
 }
 
 public static class AssetStatuses

@@ -7,7 +7,7 @@ namespace Maalca.Application.Equipment;
 /// <summary>Lo que hace falta saber de un equipo para calcular su salud y su próximo servicio.</summary>
 public record AssetHealthFacts(
     string? HealthOverride, string Ownership, bool RequiresInstallation, DateOnly? InstalledAt, DateOnly? WarrantyUntil,
-    Guid? PlanId, int? PlanIntervalDays, DateOnly? LastPlanInspection, string? LastInspectionResult);
+    Guid? PlanId, int? PlanIntervalDays, DateOnly? LastPlanInspection, string? LastInspectionResult, bool OpenDownCorrective = false);
 
 /// <summary>Salud calculada y por qué. Reasons son códigos estables que la pantalla traduce.</summary>
 public record AssetHealthResult(string Health, DateOnly? NextServiceDue, bool ServiceOverdue, IReadOnlyList<string> Reasons);
@@ -17,7 +17,7 @@ public record AssetHealthResult(string Health, DateOnly? NextServiceDue, bool Se
 /// caída si su última inspección no cumple; atención si el preventivo está vencido, la garantía vence en 30 días, la
 /// última inspección dejó observaciones o le falta la instalación que su producto pide; bien en lo demás.
 /// Próximo servicio = última inspección del plan + días del plan; si nunca tuvo, fecha de instalación + días.
-/// E3 suma las órdenes correctivas abiertas "sin funcionar" como causa de caída.
+/// Una orden correctiva abierta marcada "sin funcionar" también lo deja caído (E3).
 /// </summary>
 public static class AssetHealthCalculator
 {
@@ -27,6 +27,7 @@ public static class AssetHealthCalculator
     {
         public const string MarkedOutOfService = "marked_out_of_service";
         public const string LastInspectionFailed = "last_inspection_failed";
+        public const string OpenCorrectiveDown = "open_corrective_down";
         public const string LastInspectionObservations = "last_inspection_observations";
         public const string ServiceOverdue = "service_overdue";
         public const string WarrantyExpiring = "warranty_expiring";
@@ -44,13 +45,14 @@ public static class AssetHealthCalculator
         if (f.HealthOverride == AssetHealthStates.OutOfService)
             return new AssetHealthResult(AssetHealthStates.OutOfService, next, overdue, new[] { Reasons.MarkedOutOfService });
 
+        if (f.OpenDownCorrective) reasons.Add(Reasons.OpenCorrectiveDown);
         if (f.LastInspectionResult == QualityResults.Fail) reasons.Add(Reasons.LastInspectionFailed);
         if (overdue) reasons.Add(Reasons.ServiceOverdue);
         if (f.LastInspectionResult == QualityResults.Observations) reasons.Add(Reasons.LastInspectionObservations);
         if (f.WarrantyUntil is { } w && w >= today && w <= today.AddDays(WarrantyWarningDays)) reasons.Add(Reasons.WarrantyExpiring);
         if (f.RequiresInstallation && f.Ownership != AssetOwnerships.Own && f.InstalledAt is null) reasons.Add(Reasons.PendingInstallation);
 
-        var health = reasons.Contains(Reasons.LastInspectionFailed) ? AssetHealthStates.Down
+        var health = reasons.Contains(Reasons.LastInspectionFailed) || reasons.Contains(Reasons.OpenCorrectiveDown) ? AssetHealthStates.Down
             : reasons.Count > 0 ? AssetHealthStates.Attention
             : AssetHealthStates.Ok;
         return new AssetHealthResult(health, next, overdue, reasons);
@@ -77,9 +79,11 @@ public static class AssetHealthCalculator
                 LastResult = db.QualityInspections.Where(i => i.AssetId == a.Id)
                     .OrderByDescending(i => i.InspectedAt).ThenByDescending(i => i.CreatedAt)
                     .Select(i => i.Result).FirstOrDefault(),
+                DownCorrective = db.WorkOrders.Any(w => w.AssetId == a.Id && w.Type == WorkOrderTypes.Corrective && w.AssetDown
+                    && (w.Status == WorkOrderStatuses.Unassigned || w.Status == WorkOrderStatuses.Assigned || w.Status == WorkOrderStatuses.InProgress)),
             })
             .ToListAsync();
         return rows.ToDictionary(r => r.Id, r => new AssetHealthFacts(r.HealthOverride, r.Ownership, r.RequiresInstallation,
-            r.InstalledAt, r.WarrantyUntil, r.Plan?.Id, r.Plan?.IntervalDays, r.LastPlanInspection, r.LastResult));
+            r.InstalledAt, r.WarrantyUntil, r.Plan?.Id, r.Plan?.IntervalDays, r.LastPlanInspection, r.LastResult, r.DownCorrective));
     }
 }

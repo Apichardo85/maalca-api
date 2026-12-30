@@ -29,6 +29,8 @@ public class AppDbContext : DbContext
     public DbSet<QualityParameter> QualityParameters => Set<QualityParameter>();
     public DbSet<QualityInspection> QualityInspections => Set<QualityInspection>();
     public DbSet<QualityReading> QualityReadings => Set<QualityReading>();
+    public DbSet<WorkOrder> WorkOrders => Set<WorkOrder>();
+    public DbSet<WorkOrderPart> WorkOrderParts => Set<WorkOrderPart>();
     public DbSet<ProductIngredient> ProductIngredients => Set<ProductIngredient>();
     public DbSet<Recipe> Recipes => Set<Recipe>();
     public DbSet<RecipeIngredient> RecipeIngredients => Set<RecipeIngredient>();
@@ -857,6 +859,7 @@ public class AppDbContext : DbContext
             // Inventario por unidad: valores del negocio (los espacios existentes toman estos por defecto).
             entity.Property(a => a.InventoryExpiryAlertDays).HasDefaultValue(60).HasSentinel(-1);
             entity.Property(a => a.InventoryRemovalDays).HasDefaultValue(0);
+            entity.Property(a => a.EquipmentPreventiveLeadDays).HasDefaultValue(14).HasSentinel(-1);
         });
 
         modelBuilder.Entity<Affiliate>()
@@ -1761,10 +1764,11 @@ public class AppDbContext : DbContext
             entity.HasOne<Delivery>().WithMany().HasForeignKey(e => e.DeliveryId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne<ComboServing>().WithMany().HasForeignKey(e => e.ComboServingId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne<InventoryReceiptLine>().WithMany().HasForeignKey(e => e.ReceiptLineId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<WorkOrder>().WithMany().HasForeignKey(e => e.WorkOrderId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne<InventoryMovement>().WithMany().HasForeignKey(e => e.ReversesMovementId).OnDelete(DeleteBehavior.SetNull);
             entity.HasIndex(e => new { e.AffiliateId, e.CreatedAt });
             entity.ToTable(t => t.HasCheckConstraint("CK_InventoryMovement_OneSource",
-                "num_nonnulls(\"OrderId\", \"InvoiceId\", \"DeliveryId\", \"ComboServingId\", \"ReceiptLineId\") <= 1"));
+                "num_nonnulls(\"OrderId\", \"InvoiceId\", \"DeliveryId\", \"ComboServingId\", \"ReceiptLineId\", \"WorkOrderId\") <= 1"));
         });
 
         modelBuilder.Entity<Supplier>(entity =>
@@ -1881,12 +1885,13 @@ public class AppDbContext : DbContext
             entity.HasOne<CustomerSite>().WithMany().HasForeignKey(e => e.CustomerSiteId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne<Order>().WithMany().HasForeignKey(e => e.OrderId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne<Invoice>().WithMany().HasForeignKey(e => e.InvoiceId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<WorkOrder>().WithMany().HasForeignKey(e => e.WorkOrderId).OnDelete(DeleteBehavior.SetNull);
             entity.HasIndex(e => new { e.AssetId, e.OccurredAt });
             entity.ToTable(t =>
             {
                 t.HasCheckConstraint("CK_AssetEvent_Type",
-                    "\"Type\" IN ('received', 'sold', 'returned', 'assigned', 'moved', 'installed', 'retired', 'note')");
-                t.HasCheckConstraint("CK_AssetEvent_OneSource", "num_nonnulls(\"OrderId\", \"InvoiceId\") <= 1");
+                    "\"Type\" IN ('received', 'sold', 'returned', 'assigned', 'moved', 'installed', 'retired', 'note', 'serviced')");
+                t.HasCheckConstraint("CK_AssetEvent_OneSource", "num_nonnulls(\"OrderId\", \"InvoiceId\", \"WorkOrderId\") <= 1");
             });
         });
 
@@ -1931,6 +1936,8 @@ public class AppDbContext : DbContext
             entity.HasOne<Vehicle>().WithMany().HasForeignKey(e => e.VehicleId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne<InventoryLot>().WithMany().HasForeignKey(e => e.InventoryLotId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne<TeamMember>().WithMany().HasForeignKey(e => e.DoneByTeamMemberId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<WorkOrder>().WithMany().HasForeignKey(e => e.WorkOrderId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => e.WorkOrderId);
             entity.HasIndex(e => new { e.AffiliateId, e.InspectedAt });
             entity.HasIndex(e => new { e.AssetId, e.InspectedAt });
             entity.HasIndex(e => new { e.VehicleId, e.InspectedAt });
@@ -1948,6 +1955,50 @@ public class AppDbContext : DbContext
             entity.HasOne<QualityInspection>().WithMany(i => i.Readings).HasForeignKey(e => e.QualityInspectionId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne(e => e.QualityParameter).WithMany().HasForeignKey(e => e.QualityParameterId).OnDelete(DeleteBehavior.Restrict);
             entity.HasIndex(e => new { e.QualityInspectionId, e.QualityParameterId }).IsUnique();
+        });
+
+        // Órdenes de servicio (Equipos E3). Una sola instalación o preventiva abierta por equipo: el aviso diario puede
+        // correr cada hora y dos procesos a la vez sin duplicar (índice único filtrado).
+        modelBuilder.Entity<WorkOrder>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Type).HasMaxLength(15).IsRequired();
+            entity.Property(e => e.Status).HasMaxLength(15).IsRequired();
+            entity.Property(e => e.Title).HasMaxLength(200);
+            entity.Property(e => e.Description).HasMaxLength(2000);
+            entity.Property(e => e.CancelReason).HasMaxLength(300);
+            entity.Property(e => e.SignedByName).HasMaxLength(120);
+            entity.Property(e => e.SignatureUrl).HasMaxLength(500);
+            entity.Property(e => e.PhotosJson).HasMaxLength(6000);
+            entity.Property(e => e.ResolutionNotes).HasMaxLength(2000);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.Asset).WithMany().HasForeignKey(e => e.AssetId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.Customer).WithMany().HasForeignKey(e => e.CustomerId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.CustomerSite).WithMany().HasForeignKey(e => e.CustomerSiteId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.QualityPlan).WithMany().HasForeignKey(e => e.QualityPlanId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<TeamMember>().WithMany().HasForeignKey(e => e.AssignedTeamMemberId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<TeamMember>().WithMany().HasForeignKey(e => e.DoneByTeamMemberId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => new { e.AffiliateId, e.Status });
+            entity.HasIndex(e => new { e.AssignedTeamMemberId, e.Status });
+            entity.HasIndex(e => new { e.AssetId, e.Type }).IsUnique()
+                .HasFilter("\"Type\" IN ('installation', 'preventive') AND \"Status\" IN ('unassigned', 'assigned', 'in_progress')")
+                .HasDatabaseName("IX_WorkOrders_OneOpenPerAsset");
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_WorkOrder_Type", "\"Type\" IN ('installation', 'preventive', 'corrective', 'inspection', 'removal')");
+                t.HasCheckConstraint("CK_WorkOrder_Status", "\"Status\" IN ('unassigned', 'assigned', 'in_progress', 'done', 'canceled')");
+            });
+        });
+        modelBuilder.Entity<WorkOrderPart>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Quantity).HasPrecision(18, 3);
+            entity.Property(e => e.Notes).HasMaxLength(300);
+            entity.HasOne<WorkOrder>().WithMany(w => w.Parts).HasForeignKey(e => e.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.InventoryItem).WithMany().HasForeignKey(e => e.InventoryItemId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<InventoryLot>().WithMany().HasForeignKey(e => e.InventoryLotId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => e.WorkOrderId);
+            entity.ToTable(t => t.HasCheckConstraint("CK_WorkOrderPart_Quantity", "\"Quantity\" > 0"));
         });
 
         // ── MaalCa Comunidad (Fase 1): Recipe / RecipeIngredient / Combo / ComboServing ──

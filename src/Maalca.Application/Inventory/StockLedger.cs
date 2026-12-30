@@ -17,7 +17,8 @@ public sealed record StockSource(
     Guid? ComboServingId = null,
     Guid? ReceiptLineId = null,
     // Cliente que se lleva lo vendido: una unidad con serie queda a su nombre (equipos). No va al movimiento.
-    Guid? CustomerId = null)
+    Guid? CustomerId = null,
+    Guid? WorkOrderId = null)
 {
     public static StockSource Sale(Guid orderId, Guid? customerId = null) => new(InventoryMovementReasons.Sale, OrderId: orderId, CustomerId: customerId);
     public static StockSource PosInvoice(Guid invoiceId, Guid? customerId = null) => new(InventoryMovementReasons.PosInvoice, InvoiceId: invoiceId, CustomerId: customerId);
@@ -26,6 +27,8 @@ public sealed record StockSource(
     public static StockSource Receipt(Guid receiptLineId) => new(InventoryMovementReasons.Receipt, ReceiptLineId: receiptLineId);
     public static StockSource Adjustment() => new(InventoryMovementReasons.Adjustment);
     public static StockSource Recall() => new(InventoryMovementReasons.Recall);
+    public static StockSource WorkOrder(Guid workOrderId, Guid? customerId = null) =>
+        new(InventoryMovementReasons.WorkOrder, CustomerId: customerId, WorkOrderId: workOrderId);
 }
 
 /// <summary>Qué hacer cuando la salida pide más de lo que hay. Cada camino conserva la regla que ya tenía.</summary>
@@ -198,9 +201,19 @@ public static class StockLedger
             db.AssetEvents.Add(new AssetEvent
             {
                 AffiliateId = item.AffiliateId, AssetId = unit.Id, Type = AssetEventTypes.Sold, OccurredAt = at ?? DateTime.UtcNow,
-                CustomerId = source.CustomerId, OrderId = source.OrderId, InvoiceId = source.OrderId is null ? source.InvoiceId : null,
+                CustomerId = source.CustomerId, OrderId = source.OrderId,
+                InvoiceId = source.OrderId is null ? source.InvoiceId : null,
+                WorkOrderId = source.OrderId is null && source.InvoiceId is null ? source.WorkOrderId : null,
                 Notes = notes,
             });
+            // Vendido y su producto pide instalación: nace la orden de instalación sin asignar (Equipos E3).
+            if (item.RequiresInstallation && (source.OrderId is not null || source.InvoiceId is not null))
+                db.WorkOrders.Add(new WorkOrder
+                {
+                    AffiliateId = item.AffiliateId, Type = WorkOrderTypes.Installation, Status = WorkOrderStatuses.Unassigned,
+                    AssetId = unit.Id, CustomerId = source.CustomerId, Title = $"Instalar {item.Name} · {unit.SerialNumber}",
+                    CreatedBy = "system",
+                });
             item.Quantity = Math.Max(0, item.Quantity - 1);
             var movement = NewMovement(item, "out", 1, source, notes, at);
             movement.AssetId = unit.Id;
@@ -266,6 +279,23 @@ public static class StockLedger
         movement.AssetId = unit.Id;
         db.InventoryMovements.Add(movement);
         return movement;
+    }
+
+    /// <summary>Cancela las instalaciones abiertas de equipos que volvieron a bodega (no guarda).</summary>
+    public static async Task CancelOpenInstallationsAsync(AppDbContext db, IReadOnlyCollection<Guid> assetIds, string reason)
+    {
+        if (assetIds.Count == 0) return;
+        var open = await db.WorkOrders
+            .Where(w => w.AssetId != null && assetIds.Contains(w.AssetId.Value) && w.Type == WorkOrderTypes.Installation
+                        && (w.Status == WorkOrderStatuses.Unassigned || w.Status == WorkOrderStatuses.Assigned || w.Status == WorkOrderStatuses.InProgress))
+            .ToListAsync();
+        foreach (var w in open)
+        {
+            w.Status = WorkOrderStatuses.Canceled;
+            w.CanceledAt = DateTime.UtcNow;
+            w.CancelReason = reason;
+            w.UpdatedAt = DateTime.UtcNow;
+        }
     }
 
     /// <summary>
@@ -345,6 +375,7 @@ public static class StockLedger
             back.ReversesMovementId = o.Id;
             written.Add(back);
         }
+        await CancelOpenInstallationsAsync(db, assetIds, "Equipo devuelto a bodega");
         return written;
     }
 
@@ -428,6 +459,7 @@ public static class StockLedger
             DeliveryId = source.DeliveryId,
             ComboServingId = source.ComboServingId,
             ReceiptLineId = source.ReceiptLineId,
+            WorkOrderId = source.WorkOrderId,
         };
         if (at is DateTime when) movement.CreatedAt = when;
         return movement;

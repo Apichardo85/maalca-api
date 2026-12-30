@@ -89,6 +89,8 @@ public class QualityInspection : AuditableEntity
     public Guid? VehicleId { get; set; }
     public Guid? InventoryLotId { get; set; }
     public Guid? DoneByTeamMemberId { get; set; }
+    /// <summary>Orden de servicio en la que se hizo, si la hubo.</summary>
+    public Guid? WorkOrderId { get; set; }
 
     public QualityPlan? QualityPlan { get; set; }
     public Asset? Asset { get; set; }

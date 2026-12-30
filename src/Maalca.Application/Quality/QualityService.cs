@@ -180,7 +180,9 @@ public class QualityService(AppDbContext db)
         return row is null ? null : (await ToDtosAsync(new[] { row }))[0];
     }
 
-    public async Task<QualityInspectionDto> CreateInspectionAsync(Guid affiliateId, CreateQualityInspectionRequest r, string? actor)
+    /// <param name="workOrderId">Solo desde una orden de servicio (WorkOrderService); la API pública no lo recibe.</param>
+    public async Task<QualityInspectionDto> CreateInspectionAsync(Guid affiliateId, CreateQualityInspectionRequest r, string? actor,
+        Guid? workOrderId = null)
     {
         if (new[] { r.AssetId, r.VehicleId, r.InventoryLotId }.Count(x => x is not null) > 1)
             throw new InventoryRuleException("La inspección es de un solo sujeto: un equipo, un vehículo, un lote o el negocio.");
@@ -202,7 +204,7 @@ public class QualityService(AppDbContext db)
         {
             AffiliateId = affiliateId, InspectedAt = r.InspectedAt, AssetId = r.AssetId, VehicleId = r.VehicleId, InventoryLotId = r.InventoryLotId,
             DoneByTeamMemberId = r.DoneByTeamMemberId, CertificateUrl = cert, IsPublic = r.IsPublic, Notes = Cut(r.Notes, 2000),
-            CreatedBy = Cut(actor, 100),
+            CreatedBy = Cut(actor, 100), WorkOrderId = workOrderId,
         };
         var readings = r.Readings ?? Array.Empty<QualityReadingInput>();
 

@@ -13,8 +13,9 @@ public static class AccessProfiles
     public const string Cashier = "cashier";
     public const string Warehouse = "warehouse";
     public const string Accounting = "accounting";
+    public const string Technician = "technician";
 
-    public static readonly IReadOnlyList<string> All = new[] { Driver, Cashier, Warehouse, Accounting };
+    public static readonly IReadOnlyList<string> All = new[] { Driver, Cashier, Warehouse, Accounting, Technician };
 
     private enum Level { Read = 1, ReadCreate = 2, Full = 3 }
 
@@ -60,6 +61,13 @@ public static class AccessProfiles
             ["container-types"] = Level.Read,
             ["container-movements"] = Level.Read,
             ["anaqueles"] = Level.Read,
+        },
+        // Técnico (Equipos E3): solo sus órdenes de servicio (el filtro por técnico lo hace WorkOrderEndpoints) y los planes
+        // de Calidad para leer qué medir. Sin precios, clientes, rentas ni inventario: las piezas las elige desde la orden.
+        [Technician] = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["work-orders"] = Level.Full,
+            ["quality-plans"] = Level.Read,
         },
         // Contabilidad: facturas, contratos y cobros, gastos y reportes. Sin equipo, nómina, ajustes ni facturación de MaalCa.
         [Accounting] = new(StringComparer.OrdinalIgnoreCase)

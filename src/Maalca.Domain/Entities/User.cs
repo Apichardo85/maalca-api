@@ -283,6 +283,8 @@ public class Affiliate : BaseEntity
     public int InventoryExpiryAlertDays { get; set; } = 60;
     /// <summary>Días antes del vencimiento en que un lote deja de venderse.</summary>
     public int InventoryRemovalDays { get; set; } = 0;
+    /// <summary>Equipos: con cuántos días de anticipación nace la orden preventiva (aviso diario).</summary>
+    public int EquipmentPreventiveLeadDays { get; set; } = 14;
 
     public ICollection<QueueEntry> QueueEntries { get; set; } = new List<QueueEntry>();
     public ICollection<TeamMember> TeamMembers { get; set; } = new List<TeamMember>();

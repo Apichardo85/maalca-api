@@ -81,7 +81,11 @@ builder.Services.AddScoped<Maalca.Application.Inventory.InventoryExpiryNotifier>
 builder.Services.AddScoped<Maalca.Application.Inventory.ReceiptCsvImport>();
 builder.Services.AddScoped<Maalca.Application.Equipment.EquipmentService>();
 builder.Services.AddScoped<Maalca.Application.Quality.QualityService>();
+builder.Services.AddScoped<Maalca.Application.Equipment.WorkOrderService>();
+builder.Services.AddScoped<Maalca.Application.Equipment.EquipmentMaintenanceNotifier>();
 builder.Services.AddHostedService<Maalca.Api.Workers.InventoryExpiryWorker>();
+// Preventivos de equipos: crea las órdenes que vencen pronto (ver Workers/EquipmentMaintenanceWorker).
+builder.Services.AddHostedService<Maalca.Api.Workers.EquipmentMaintenanceWorker>();
 builder.Services.AddScoped<IModifierService, ModifierService>();
 builder.Services.AddScoped<ICommunityService, CommunityService>();
 builder.Services.AddScoped<IQueueService, QueueService>();
@@ -6550,6 +6554,7 @@ Maalca.Api.Endpoints.ProductDocumentEndpoints.MapProductDocumentEndpoints(app);
 Maalca.Api.Endpoints.InventoryUnitEndpoints.MapInventoryUnitEndpoints(app);
 Maalca.Api.Endpoints.EquipmentEndpoints.MapEquipmentEndpoints(app);
 Maalca.Api.Endpoints.QualityEndpoints.MapQualityEndpoints(app);
+Maalca.Api.Endpoints.WorkOrderEndpoints.MapWorkOrderEndpoints(app);
 Maalca.Api.Endpoints.ExternalCheckoutEndpoints.MapExternalCheckoutEndpoints(app);
 Maalca.Api.Endpoints.SupportEndpoints.MapSupportEndpoints(app);
 Maalca.Api.Endpoints.ChangeHistoryEndpoints.MapChangeHistoryEndpoints(app);

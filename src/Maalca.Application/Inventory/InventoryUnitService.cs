@@ -542,6 +542,13 @@ public class InventoryUnitService(AppDbContext db)
                 .OrderByDescending(m => m.CreatedAt).FirstOrDefaultAsync();
             // La unidad nueva hereda cliente, sede y garantía de la que reemplaza (la vieja vuelve a bodega limpia).
             var (customerId, siteId, warranty) = (from.CustomerId, from.CustomerSiteId, from.WarrantyUntil);
+            // Las órdenes abiertas del equipo (instalación pendiente, por ejemplo) pasan a la serie nueva.
+            foreach (var wo in await db.WorkOrders.Where(w => w.AssetId == from.Id
+                         && (w.Status == WorkOrderStatuses.Unassigned || w.Status == WorkOrderStatuses.Assigned || w.Status == WorkOrderStatuses.InProgress)).ToListAsync())
+            {
+                wo.AssetId = to.Id;
+                wo.UpdatedAt = DateTime.UtcNow;
+            }
             var back = StockLedger.ReceiveUnit(db, item, from, new StockSource(InventoryMovementReasons.Reversal, OrderId: orderId),
                 $"Serie cambiada por {to.SerialNumber}");
             back.ReversesMovementId = original?.Id;
