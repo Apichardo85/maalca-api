@@ -34,7 +34,7 @@ public class Customer : AuditableEntity
     /// <summary>Ubicación del negocio para ubicarlo en la ruta de reparto.</summary>
     public decimal? GpsLat { get; set; }
     public decimal? GpsLng { get; set; }
-    /// <summary>Ruta habitual de reparto. Sin FK por ahora: la entidad Route llega en la Fase 2.</summary>
+    /// <summary>Ruta habitual de reparto: la ruta fija (FK a RouteTemplates, SetNull).</summary>
     public Guid? RouteId { get; set; }
     /// <summary>Frecuencia de cobro: "weekly" | "biweekly" | "monthly". Null = sin ciclo definido.</summary>
     public string? BillingCycle { get; set; }

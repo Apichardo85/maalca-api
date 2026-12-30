@@ -2301,9 +2301,6 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<Guid?>("AnaquelId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("BottleId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid>("ContainerTypeId")
                         .HasColumnType("uuid");
 
@@ -7733,13 +7730,6 @@ namespace Maalca.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
-                    b.Property<Guid?>("SubjectId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("SubjectType")
-                        .HasMaxLength(40)
-                        .HasColumnType("character varying(40)");
-
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -7768,8 +7758,6 @@ namespace Maalca.Infrastructure.Migrations
                     b.HasIndex("AffiliateId", "CustomerId");
 
                     b.HasIndex("RouteId", "SortOrder");
-
-                    b.HasIndex("AffiliateId", "SubjectType", "SubjectId");
 
                     b.ToTable("RouteStops", t =>
                         {

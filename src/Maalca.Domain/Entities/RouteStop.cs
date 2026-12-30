@@ -37,11 +37,6 @@ public class RouteStop : BaseEntity
     /// Las rutas existentes quedan en "delivery"; nada cambia para ellas.
     /// </summary>
     public string Kind { get; set; } = RouteStopKinds.Delivery;
-    /// <summary>Sin uso: la parada se liga por FK (PickupRequestId). Se retira en un despliegue de limpieza aparte.</summary>
-    [Obsolete("Sin uso. La parada se liga por PickupRequestId.")]
-    public string? SubjectType { get; set; }
-    [Obsolete("Sin uso. La parada se liga por PickupRequestId.")]
-    public Guid? SubjectId { get; set; }
 
     public DeliveryRoute? Route { get; set; }
     public Customer? Customer { get; set; }

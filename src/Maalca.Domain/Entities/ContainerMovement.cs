@@ -12,10 +12,8 @@ public class ContainerMovement : BaseEntity
     public Guid CustomerId { get; set; }
     public Guid ContainerTypeId { get; set; }
     public Guid? AnaquelId { get; set; }
-    /// <summary>Reservado para la entrega de ruta (Fase 2, S14+). Sin FK todavía.</summary>
+    /// <summary>Entrega de ruta que generó el movimiento (FK a Deliveries, SetNull).</summary>
     public Guid? DeliveryId { get; set; }
-    /// <summary>Reservado para trazabilidad por botellón individual. Null mientras se maneje por cantidades.</summary>
-    public Guid? BottleId { get; set; }
     /// <summary>"delivery" (lleno entregado) | "return" (vacío recogido) | "damaged" (dañado/perdido) | "adjustment" (corrección, cantidad con signo).</summary>
     public string Type { get; set; } = "delivery";
     /// <summary>Siempre positiva salvo en "adjustment", donde el signo indica el sentido.</summary>

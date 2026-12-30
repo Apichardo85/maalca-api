@@ -2581,9 +2581,6 @@ public class AppDbContext : DbContext
                 "(\"Kind\" = 'delivery' AND \"CustomerId\" IS NOT NULL AND \"PickupRequestId\" IS NULL AND \"WorkOrderId\" IS NULL) OR "
                 + "(\"Kind\" = 'pickup' AND \"PickupRequestId\" IS NOT NULL AND \"CustomerId\" IS NULL AND \"OrderId\" IS NULL AND \"WorkOrderId\" IS NULL) OR "
                 + "(\"Kind\" = 'service' AND \"WorkOrderId\" IS NOT NULL AND \"CustomerId\" IS NOT NULL AND \"PickupRequestId\" IS NULL AND \"OrderId\" IS NULL)"));
-#pragma warning disable CS0618 // Sin uso, pero siguen en la base hasta el despliegue de limpieza.
-            entity.Property(e => e.SubjectType).HasMaxLength(40);
-            entity.HasIndex(e => new { e.AffiliateId, e.SubjectType, e.SubjectId });
         });
 
         modelBuilder.Entity<RouteStopLine>(entity =>
@@ -2598,7 +2595,6 @@ public class AppDbContext : DbContext
                   .OnDelete(DeleteBehavior.Cascade);
             entity.HasIndex(e => new { e.RouteStopId, e.SortOrder });
         });
-#pragma warning restore CS0618
 
         modelBuilder.Entity<Delivery>(entity =>
         {

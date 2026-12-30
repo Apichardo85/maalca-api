@@ -14,9 +14,9 @@ public class Delivery : BaseEntity
     /// <summary>Null en una recogida: quien envía no es cliente hasta que se registra.</summary>
     public Guid? CustomerId { get; set; }
     public DateTime DeliveredAt { get; set; } = DateTime.UtcNow;
-    /// <summary>Factura generada por esta entrega (si el negocio factura por entrega). Sin FK todavía.</summary>
+    /// <summary>Factura generada por esta entrega (si el negocio factura por entrega). FK a Invoices, SetNull.</summary>
     public Guid? InvoiceId { get; set; }
-    /// <summary>Pago cobrado en el momento, si hubo. Sin FK todavía.</summary>
+    /// <summary>Pago cobrado en el momento, si hubo. FK a Payments, SetNull.</summary>
     public Guid? PaymentId { get; set; }
     /// <summary>
     /// Forma de pago acordada en la puerta. "pay_at_destination" (paga en RD) NO crea un Payment: ese dinero todavía no
