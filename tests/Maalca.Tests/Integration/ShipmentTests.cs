@@ -75,6 +75,22 @@ public class ShipmentTests(TestDatabase database) : IClassFixture<TestDatabase>
     }
 
     [DbFact]
+    public async Task The_orders_list_says_whether_the_carrier_delivered_the_package()
+    {
+        var (aid, _, orderId, _) = await NewOrderAsync();
+        await using var db = database.NewContext();
+        var svc = new ShipmentService(db);
+        Assert.Null((await Orders(db).GetOrdersAsync(aid)).Single(o => o.Id == orderId).ShipmentStatus);
+        var domex = await svc.CreateCarrierAsync(aid, new UpsertCarrierRequest("Domex", "https://domex.test/rastreo?guia={guia}"), "t");
+        var shipment = await svc.CreateAsync(aid, orderId, new CreateShipmentRequest(domex.Id, "DX-1"), "t");
+        var listed = (await Orders(db).GetOrdersAsync(aid)).Single(o => o.Id == orderId);
+        Assert.Equal("Fulfilled", listed.Status); // ventas y visitas siguen contando el despacho
+        Assert.Equal("shipped", listed.ShipmentStatus); // pero el paquete aún va en camino
+        await svc.UpdateAsync(aid, shipment!.Id, new UpdateShipmentRequest(Status: "delivered"), "t");
+        Assert.Equal("delivered", (await Orders(db).GetOrdersAsync(aid)).Single(o => o.Id == orderId).ShipmentStatus);
+    }
+
+    [DbFact]
     public async Task An_order_on_a_route_is_not_shipped_by_carrier_and_its_link_follows_the_route()
     {
         var (aid, _, orderId, token) = await NewOrderAsync();

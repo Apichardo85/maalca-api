@@ -644,9 +644,18 @@ public class OrderService : IOrderService
             : await _db.Proposals.AsNoTracking().Where(p => p.AffiliateId == affiliateId && proposalIds.Contains(p.Id))
                 .ToDictionaryAsync(p => p.Id, p => p.Title);
 
+        // Último envío por transportista de cada pedido despachado, por la llave Shipment.OrderId (una sola consulta).
+        var shippedIds = orders.Where(o => o.ShippedAt != null).Select(o => o.Id).ToList();
+        var shipments = shippedIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : (await _db.Shipments.AsNoTracking().Where(x => x.AffiliateId == affiliateId && shippedIds.Contains(x.OrderId))
+                    .Select(x => new { x.OrderId, x.Status, x.ShippedAt }).ToListAsync())
+                .GroupBy(x => x.OrderId).ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.ShippedAt).First().Status);
+
         return orders.Select(o =>
         {
             var dto = ToDto(o, o.CustomerId is { } cid && customers.TryGetValue(cid, out var c) ? c : null);
+            if (shipments.TryGetValue(o.Id, out var shipment)) dto = dto with { ShipmentStatus = shipment };
             return o.ProposalId is { } pid && titles.TryGetValue(pid, out var t) ? dto with { ProposalTitle = t } : dto;
         }).ToList();
     }

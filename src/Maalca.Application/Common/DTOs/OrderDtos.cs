@@ -90,7 +90,11 @@ public record OrderDto(
     // Pedido que salió de una cotización aceptada (Channel = "Quote"): la llave a la propuesta y su título, para que
     // el panel diga "Desde la propuesta · {título}" y no muestre tiempos de cocina ni mesa.
     Guid? ProposalId = null,
-    string? ProposalTitle = null
+    string? ProposalTitle = null,
+    // Estado del último envío por transportista (shipped, delivered o returned), por la llave Shipment.OrderId. Despachar
+    // deja el pedido Fulfilled (lo que ya leen ventas, visitas y avisos); esto dice si el paquete llegó. Null = sin envío
+    // por transportista o no calculado en esta respuesta (eventos en tiempo real): el front conserva el que ya tenía.
+    string? ShipmentStatus = null
 );
 
 /// <summary>Reglas de confianza para pagar al recoger (dashboard → Pedidos).</summary>
