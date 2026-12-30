@@ -67,6 +67,18 @@ public class PlatformDemoSpaceService(AppDbContext db, IOnboardingService onboar
             created = true;
         }
 
+        // Los primeros demos de staging nacieron con el slug sin acentos mal limpiado ("fog-n-criollo-demo"). Si este
+        // espacio sigue siendo el demo que creamos (mismo nombre) y el slug limpio está libre, se corrige.
+        if (affiliate.Name == spec.Name)
+        {
+            var clean = WorkService.Slugify(spec.Name);
+            if (clean.Length > 0 && affiliate.Slug != clean && !await db.Affiliates.AnyAsync(a => a.Slug == clean, ct))
+            {
+                affiliate.Slug = clean;
+                await db.SaveChangesAsync(ct);
+            }
+        }
+
         // Enlace a su pestaña de la home, solo si la pestaña existe y no tiene demo elegido a mano.
         var linked = false;
         var showcase = await db.BusinessTypeShowcases.FirstOrDefaultAsync(s => s.BusinessType == spec.Type, ct);

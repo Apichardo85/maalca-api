@@ -465,7 +465,9 @@ public class OnboardingService : IOnboardingService
 
     private async Task<string> GenerateUniqueSlugAsync(string name)
     {
-        var baseSlug = Regex.Replace(name.ToLowerInvariant().Trim(), @"[^a-z0-9]+", "-").Trim('-');
+        // Quita los acentos antes de limpiar ("Barbería" → "barberia", no "barber-a"). Los slugs ya creados no cambian.
+        var baseSlug = WorkService.Slugify(name);
+        if (baseSlug.Length == 0) baseSlug = "negocio";
 
         if (!await _db.Affiliates.AnyAsync(a => a.Slug == baseSlug))
             return baseSlug;

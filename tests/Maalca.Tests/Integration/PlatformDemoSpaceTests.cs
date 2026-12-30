@@ -33,6 +33,8 @@ public class PlatformDemoSpaceTests(TestDatabase database) : IClassFixture<TestD
             var demos = await check.Affiliates.AsNoTracking().Where(a => a.IsPlatformDemo).ToListAsync();
             Assert.Equal(5, demos.Count);
             Assert.All(demos, a => Assert.True(a.Published));
+            Assert.Contains(demos, a => a.Slug == "fogon-criollo-demo");
+            Assert.Contains(demos, a => a.Slug == "barberia-el-filo-demo");
 
             var showcases = await check.BusinessTypeShowcases.AsNoTracking().ToListAsync();
             foreach (var s in showcases.Where(s => PlatformDemoSpaceService.Specs.Any(x => x.Type == s.BusinessType)))
