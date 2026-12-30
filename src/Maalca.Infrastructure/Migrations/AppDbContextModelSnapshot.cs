@@ -1307,7 +1307,14 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<Guid?>("DemoAffiliateId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("FeaturedModules")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<bool>("IsPublished")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("SignupOpen")
                         .HasColumnType("boolean");
 
                     b.Property<int>("SortOrder")

@@ -53,6 +53,14 @@ public static class PlatformSiteEndpoints
             Delete(ctx, () => svc.DeleteMediaAsync(id))).RequireAuthorization();
 
         // ── Tipos de negocio ──
+        // Tipos que se pueden crear desde /onboarding ("Abierto al registro" de /ops/sitio). Público: el formulario
+        // de registro los pide antes de que el visitante entre.
+        app.MapGet("/api/public/signup-types", async (HttpContext ctx, IPlatformSiteService svc, string? lang) =>
+        {
+            ctx.Response.Headers.CacheControl = "public, max-age=60";
+            return Results.Ok(await svc.ListSignupTypesAsync(lang));
+        }).AllowAnonymous();
+
         app.MapGet("/api/ops/site/business-types", async (HttpContext ctx, IPlatformSiteService svc) =>
             IsAdmin(ctx) ? Results.Ok(await svc.ListBusinessTypesAsync()) : Results.Forbid()).RequireAuthorization();
         app.MapPost("/api/ops/site/business-types", (HttpContext ctx, IPlatformSiteService svc, UpsertBusinessTypeShowcaseRequest request) =>

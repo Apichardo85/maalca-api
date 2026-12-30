@@ -25,7 +25,12 @@ public record PublicBusinessTypeDto(
     string? Summary,
     PublicMediaDto? Video,
     PublicDemoDto? Demo,
-    IReadOnlyList<PublicModuleDto> Modules);
+    IReadOnlyList<PublicModuleDto> Modules,
+    int ModuleTotal,
+    bool SignupOpen);
+
+/// <summary>Un tipo de negocio que se puede crear desde /onboarding (GET /api/public/signup-types).</summary>
+public record PublicSignupTypeDto(string BusinessType, string? Title, string? Summary);
 
 public record PublicFeatureDto(string Group, string? Title, string? Text, PublicMediaDto? Media);
 
@@ -45,12 +50,15 @@ public record BusinessTypeShowcaseDto(
     Guid Id, string BusinessType, bool IsPublished, int SortOrder,
     string? TitleEs, string? TitleEn, string? SummaryEs, string? SummaryEn,
     Guid? VideoEsId, Guid? VideoEnId, Guid? DemoAffiliateId, string? DemoSlug,
-    IReadOnlyList<PublicModuleDto> Modules, DateTime? UpdatedAt, string? UpdatedBy);
+    IReadOnlyList<PublicModuleDto> Modules, DateTime? UpdatedAt, string? UpdatedBy,
+    bool SignupOpen = false, IReadOnlyList<string>? FeaturedModules = null);
 
 public record UpsertBusinessTypeShowcaseRequest(
     string BusinessType, bool IsPublished, int SortOrder,
     string? TitleEs, string? TitleEn, string? SummaryEs, string? SummaryEn,
-    Guid? VideoEsId, Guid? VideoEnId, Guid? DemoAffiliateId);
+    Guid? VideoEsId, Guid? VideoEnId, Guid? DemoAffiliateId,
+    // null = no se cambia (un cliente viejo que no los manda no cierra el registro ni borra los destacados).
+    bool? SignupOpen = null, IReadOnlyList<string>? FeaturedModules = null);
 
 public record PlatformFeatureDto(
     Guid Id, string Group, bool IsPublished, int SortOrder,

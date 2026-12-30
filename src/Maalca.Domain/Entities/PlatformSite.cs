@@ -44,6 +44,11 @@ public class BusinessTypeShowcase : BaseEntity
     public Guid? DemoAffiliateId { get; set; }
     public Affiliate? DemoAffiliate { get; set; }
 
+    /// <summary>¿Se puede crear un espacio de este tipo desde /onboarding? Lo leen la home, el onboarding y el API.</summary>
+    public bool SignupOpen { get; set; }
+    /// <summary>Tokens de ModuleCatalog que la home destaca para este tipo ("orders,station,..."). null = los primeros del catálogo.</summary>
+    public string? FeaturedModules { get; set; }
+
     public string? UpdatedBy { get; set; }
 }
 

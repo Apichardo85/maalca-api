@@ -97,7 +97,9 @@ public class PlatformSiteService : IPlatformSiteService
             Pick(lang, s.SummaryEs, s.SummaryEn),
             ToPublicMedia(lang == "en" ? s.VideoEn ?? s.VideoEs : s.VideoEs ?? s.VideoEn, lang),
             DemoOf(s.DemoAffiliate, preview),
-            ModulesFor(s.BusinessType, lang))).ToList();
+            FeaturedModulesFor(s, lang),
+            ModulesFor(s.BusinessType, lang).Count,
+            IsOpenForSignup(s.BusinessType, s))).ToList();
 
         var featureRows = await _db.PlatformFeatures.AsNoTracking().Include(f => f.Media)
             .Where(f => preview || f.IsPublished)
@@ -120,6 +122,56 @@ public class PlatformSiteService : IPlatformSiteService
             features,
             faqs.Select(q => new PublicFaqDto(Pick(lang, q.QuestionEs, q.QuestionEn), Pick(lang, q.AnswerEs, q.AnswerEn))).ToList());
     }
+
+    // ── Registro (/onboarding) ─────────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Tipos abiertos al registro cuando el tipo no tiene fila en la vitrina (la lista que existía en
+    /// OnboardingService). Con fila, manda "Abierto al registro" de /ops/sitio. Publisher nunca: el único
+    /// sello es Duende Ediciones y se crea desde /ops.
+    /// </summary>
+    public static readonly IReadOnlySet<BusinessType> DefaultSignupTypes = new HashSet<BusinessType>
+    {
+        BusinessType.Restaurant, BusinessType.Barber, BusinessType.Service, BusinessType.Retail,
+        BusinessType.Community, BusinessType.Dealer, BusinessType.Creator,
+    };
+
+    public static bool IsOpenForSignup(BusinessType type, BusinessTypeShowcase? row) =>
+        type != BusinessType.Publisher && (row?.SignupOpen ?? DefaultSignupTypes.Contains(type));
+
+    public static async Task<bool> IsOpenForSignupAsync(AppDbContext db, BusinessType type)
+    {
+        var row = await db.BusinessTypeShowcases.AsNoTracking().FirstOrDefaultAsync(s => s.BusinessType == type);
+        return IsOpenForSignup(type, row);
+    }
+
+    public async Task<IReadOnlyList<PublicSignupTypeDto>> ListSignupTypesAsync(string? lang)
+    {
+        var l = NormalizeLang(lang);
+        var rows = await _db.BusinessTypeShowcases.AsNoTracking().ToListAsync();
+        return Enum.GetValues<BusinessType>()
+            .Select(t => (Type: t, Row: rows.FirstOrDefault(r => r.BusinessType == t)))
+            .Where(x => IsOpenForSignup(x.Type, x.Row))
+            // Primero los de la vitrina en su orden; los que no tienen fila, después, en el orden del enum.
+            .OrderBy(x => x.Row?.SortOrder ?? 100000 + (int)x.Type)
+            .Select(x => new PublicSignupTypeDto(x.Type.ToString(),
+                x.Row is null ? null : Pick(l, x.Row.TitleEs, x.Row.TitleEn),
+                x.Row is null ? null : Pick(l, x.Row.SummaryEs, x.Row.SummaryEn)))
+            .ToList();
+    }
+
+    /// <summary>Lo que la home muestra en "Lo que trae": los destacados de /ops/sitio, o los primeros 6 del catálogo.</summary>
+    public static IReadOnlyList<PublicModuleDto> FeaturedModulesFor(BusinessTypeShowcase s, string lang)
+    {
+        var all = ModulesFor(s.BusinessType, lang);
+        var featured = ParseTokens(s.FeaturedModules);
+        if (featured.Count == 0) return all.Take(6).ToList();
+        return featured.Select(t => all.FirstOrDefault(m => m.Token == t)).Where(m => m is not null).Select(m => m!).ToList();
+    }
+
+    private static List<string> ParseTokens(string? csv) => (csv ?? "")
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     /// <summary>Los módulos que nacen prendidos para un negocio de ese tipo: los mismos que verá al crear su espacio.</summary>
     public static IReadOnlyList<PublicModuleDto> ModulesFor(BusinessType type, string lang) =>
@@ -307,6 +359,26 @@ public class PlatformSiteService : IPlatformSiteService
         s.VideoEsId = r.VideoEsId;
         s.VideoEnId = r.VideoEnId;
         s.DemoAffiliateId = r.DemoAffiliateId;
+        if (r.SignupOpen is bool open)
+        {
+            if (open && type == BusinessType.Publisher)
+                throw new ArgumentException("El sello editorial no se abre al registro: se crea desde /ops.");
+            s.SignupOpen = open;
+        }
+        else if (_db.Entry(s).State == EntityState.Detached)
+        {
+            s.SignupOpen = DefaultSignupTypes.Contains(type); // fila nueva sin el campo: lo que había antes
+        }
+        if (r.FeaturedModules is not null)
+        {
+            var valid = ModulesFor(type, "es").Select(m => m.Token).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var tokens = r.FeaturedModules.Select(t => t.Trim()).Where(t => t.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (tokens.Count > 8) throw new ArgumentException("Destaca 8 módulos como máximo.");
+            var bad = tokens.FirstOrDefault(t => !valid.Contains(t));
+            if (bad is not null) throw new ArgumentException($"El módulo {bad} no es de este tipo de negocio.");
+            s.FeaturedModules = tokens.Count == 0 ? null : string.Join(',', tokens);
+        }
         s.UpdatedBy = adminEmail;
         if (s.IsPublished && s.TitleEs is null && s.TitleEn is null)
             throw new ArgumentException("Para publicar la pestaña hace falta un título.");
@@ -325,7 +397,8 @@ public class PlatformSiteService : IPlatformSiteService
 
     private static BusinessTypeShowcaseDto ToDto(BusinessTypeShowcase s) => new(
         s.Id, s.BusinessType.ToString(), s.IsPublished, s.SortOrder, s.TitleEs, s.TitleEn, s.SummaryEs, s.SummaryEn,
-        s.VideoEsId, s.VideoEnId, s.DemoAffiliateId, s.DemoAffiliate?.Slug, ModulesFor(s.BusinessType, "es"), s.UpdatedAt, s.UpdatedBy);
+        s.VideoEsId, s.VideoEnId, s.DemoAffiliateId, s.DemoAffiliate?.Slug, ModulesFor(s.BusinessType, "es"), s.UpdatedAt, s.UpdatedBy,
+        s.SignupOpen, ParseTokens(s.FeaturedModules));
 
     // ── Bloques (producto, problema → solución, fiscal) ──────────────────────────────────────
 

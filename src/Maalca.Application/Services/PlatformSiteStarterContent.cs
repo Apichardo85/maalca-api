@@ -44,11 +44,23 @@ public static class PlatformSiteStarterContent
             {
                 BusinessType = type, IsPublished = true, SortOrder = t++ * 10,
                 TitleEs = titleEs, TitleEn = titleEn, SummaryEs = sumEs, SummaryEn = sumEn,
+                SignupOpen = true, FeaturedModules = FeaturedModules.GetValueOrDefault(type),
                 UpdatedBy = Actor,
+            });
+        }
+        // Abiertos al registro pero sin pestaña en la home (no se publican).
+        foreach (var type in new[] { BusinessType.Community, BusinessType.Creator })
+        {
+            db.BusinessTypeShowcases.Add(new BusinessTypeShowcase
+            {
+                BusinessType = type, IsPublished = false, SortOrder = t++ * 10, SignupOpen = true, UpdatedBy = Actor,
             });
         }
 
         AddGroup(db, PlatformFeatureGroup.Pain, Pains, null);
+        // e-CF es solo de RD: ese dolor no se muestra en EE. UU.
+        foreach (var f in db.PlatformFeatures.Local.Where(f => f.Group == PlatformFeatureGroup.Pain && f.TitleEs == FiscalPainEs))
+            f.VisibleCountries = "DO";
         AddGroup(db, PlatformFeatureGroup.Product, Product, null);
         AddGroup(db, PlatformFeatureGroup.Fiscal, Fiscal, "DO");
 
@@ -80,6 +92,18 @@ public static class PlatformSiteStarterContent
             });
         }
     }
+
+    public const string FiscalPainEs = "Facturar con comprobante fiscal es manual";
+
+    /// <summary>Los módulos que la home destaca por tipo (tokens de ModuleCatalog).</summary>
+    public static readonly IReadOnlyDictionary<BusinessType, string> FeaturedModules = new Dictionary<BusinessType, string>
+    {
+        [BusinessType.Restaurant] = "orders,station,board,reservations,pos,inventory",
+        [BusinessType.Barber] = "appointments,queue,staff,board,invoices",
+        [BusinessType.Service] = "appointments,proposals,invoices,catalog,staff",
+        [BusinessType.Retail] = "catalog,orders,inventory,pos,shipping",
+        [BusinessType.Dealer] = "vehicles,page,proposals,invoices,staff",
+    };
 
     public static readonly (BusinessType, string, string, string, string)[] BusinessTypes =
     {

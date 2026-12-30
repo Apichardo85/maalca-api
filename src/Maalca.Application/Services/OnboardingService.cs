@@ -25,22 +25,16 @@ public class OnboardingService : IOnboardingService
         _serviceLog = serviceLog;
     }
 
-    /// <summary>
-    /// Tipos que cualquiera puede elegir al registrarse. Publisher (sello editorial) no está a propósito:
-    /// el único sello es Duende Ediciones, de MaalCa, y no se vende; solo se crea desde /ops (CreateTrialAsync).
-    /// Professional todavía no tiene plantilla. Embarque tampoco: hasta que esté su página y el precio de su
-    /// complemento, solo se crea desde /ops, con cortesía.
-    /// </summary>
-    private static readonly HashSet<BusinessType> SelfServeTypes = new()
-    {
-        BusinessType.Restaurant, BusinessType.Barber, BusinessType.Service, BusinessType.Retail,
-        BusinessType.Community, BusinessType.Dealer, BusinessType.Creator,
-    };
+    // Publisher (sello editorial) nunca se abre:
+    // el único sello es Duende Ediciones, de MaalCa, y no se vende; solo se crea desde /ops (CreateTrialAsync).
+    // Professional y Embarque quedan cerrados por defecto (sin fila en la vitrina) hasta que tengan su página y
+    // su precio; mientras, se crean desde /ops.
+    // Qué tipos se pueden crear aquí lo decide "Abierto al registro" de /ops/sitio (PlatformSiteService.IsOpenForSignup).
 
     public async Task<OnboardingResponse> OnboardAsync(string supabaseUserId, string email, OnboardingRequest request)
     {
         if (!Enum.TryParse<BusinessType>(request.BusinessType, ignoreCase: true, out var requestedType)
-            || !SelfServeTypes.Contains(requestedType))
+            || !await PlatformSiteService.IsOpenForSignupAsync(_db, requestedType))
             throw new ArgumentException($"Invalid BusinessType: {request.BusinessType}");
 
         var existingMaps = await _mapService.GetMapsForUserAsync(supabaseUserId);

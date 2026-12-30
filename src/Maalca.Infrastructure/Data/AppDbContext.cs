@@ -643,6 +643,7 @@ public class AppDbContext : DbContext
             entity.Property(e => e.SummaryEs).HasMaxLength(1200);
             entity.Property(e => e.SummaryEn).HasMaxLength(1200);
             entity.Property(e => e.UpdatedBy).HasMaxLength(255);
+            entity.Property(e => e.FeaturedModules).HasMaxLength(500);
             entity.HasOne(e => e.VideoEs).WithMany().HasForeignKey(e => e.VideoEsId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne(e => e.VideoEn).WithMany().HasForeignKey(e => e.VideoEnId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne(e => e.DemoAffiliate).WithMany().HasForeignKey(e => e.DemoAffiliateId).OnDelete(DeleteBehavior.SetNull);

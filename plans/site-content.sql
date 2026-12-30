@@ -100,3 +100,27 @@ VALUES ('20261230002409_AddPlatformSiteContent', '10.0.15');
 
 COMMIT;
 
+START TRANSACTION;
+ALTER TABLE "BusinessTypeShowcases" ADD "FeaturedModules" character varying(500);
+
+ALTER TABLE "BusinessTypeShowcases" ADD "SignupOpen" boolean NOT NULL DEFAULT FALSE;
+
+UPDATE "BusinessTypeShowcases" SET "SignupOpen" = TRUE WHERE "BusinessType" IN (0, 1, 2, 3, 4, 7, 8);
+
+
+UPDATE "BusinessTypeShowcases" SET "FeaturedModules" = CASE "BusinessType"
+    WHEN 0 THEN 'orders,station,board,reservations,pos,inventory'
+    WHEN 1 THEN 'appointments,queue,staff,board,invoices'
+    WHEN 2 THEN 'appointments,proposals,invoices,catalog,staff'
+    WHEN 3 THEN 'catalog,orders,inventory,pos,shipping'
+    WHEN 8 THEN 'vehicles,page,proposals,invoices,staff'
+END
+WHERE "UpdatedBy" = 'contenido-inicial' AND "FeaturedModules" IS NULL AND "BusinessType" IN (0, 1, 2, 3, 8);
+UPDATE "PlatformFeatures" SET "VisibleCountries" = 'DO'
+WHERE "UpdatedBy" = 'contenido-inicial' AND "Group" = 'Pain' AND "TitleEs" = 'Facturar con comprobante fiscal es manual' AND "VisibleCountries" IS NULL;
+
+INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+VALUES ('20261230011434_AddSignupOpenAndFeaturedModules', '10.0.15');
+
+COMMIT;
+

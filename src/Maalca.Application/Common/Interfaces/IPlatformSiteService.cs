@@ -36,4 +36,7 @@ public interface IPlatformSiteService
     Task<PlatformSectionDto> UpsertSectionAsync(string key, UpsertPlatformSectionRequest request, string? adminEmail);
 
     Task<IReadOnlyList<PlatformDemoAffiliateDto>> ListDemoAffiliatesAsync();
+
+    /// <summary>Tipos que se pueden crear desde /onboarding, en el orden de la vitrina.</summary>
+    Task<IReadOnlyList<PublicSignupTypeDto>> ListSignupTypesAsync(string? lang);
 }

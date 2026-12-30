@@ -40,5 +40,16 @@ public class PlatformSiteStarterContentTests(TestDatabase database) : IClassFixt
         Assert.Contains(publico.Features, f => f.Group == "Pain" && f.Title == "Every app lives on its own");
         Assert.DoesNotContain(publico.Features, f => f.Group == "Fiscal"); // e-CF solo en RD
         Assert.Contains(publico.Sections, s => s.Key == "HomeV2" && !s.Visible);
+        // El dolor de e-CF es solo de RD.
+        Assert.DoesNotContain(publico.Features, f => f.Group == "Pain" && f.Title == "Fiscal invoicing is done by hand");
+        var rd = await svc.GetSiteAsync("es", "DO", preview: false);
+        Assert.Contains(rd.Features, f => f.Group == "Pain" && f.Title == PlatformSiteStarterContent.FiscalPainEs);
+        // Módulos destacados, no los 16 del restaurante.
+        var restaurante = rd.BusinessTypes.Single(b => b.BusinessType == "Restaurant");
+        Assert.Equal(new[] { "orders", "station", "board", "reservations", "pos", "inventory" }, restaurante.Modules.Select(m => m.Token));
+        Assert.True(restaurante.ModuleTotal > restaurante.Modules.Count);
+        // Registro: los mismos tipos que estaban abiertos antes, con Comunidad y Autor aunque no salgan en la home.
+        var registro = (await svc.ListSignupTypesAsync("es")).Select(t => t.BusinessType).ToList();
+        Assert.Equal(new[] { "Restaurant", "Barber", "Service", "Retail", "Dealer", "Community", "Creator" }, registro);
     }
 }
