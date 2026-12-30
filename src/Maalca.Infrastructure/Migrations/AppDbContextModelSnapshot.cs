@@ -1178,6 +1178,9 @@ namespace Maalca.Infrastructure.Migrations
                         .HasColumnType("character varying(10)")
                         .HasDefaultValue("own");
 
+                    b.Property<Guid?>("QualityPlanId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("ReceiptLineId")
                         .HasColumnType("uuid");
 
@@ -1212,6 +1215,8 @@ namespace Maalca.Infrastructure.Migrations
                     b.HasIndex("InvoiceId");
 
                     b.HasIndex("OrderId");
+
+                    b.HasIndex("QualityPlanId");
 
                     b.HasIndex("ReceiptLineId");
 
@@ -3969,6 +3974,9 @@ namespace Maalca.Infrastructure.Migrations
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("DefaultQualityPlanId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Description")
                         .HasColumnType("text");
 
@@ -4117,6 +4125,8 @@ namespace Maalca.Infrastructure.Migrations
                         .HasColumnType("numeric(10,2)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DefaultQualityPlanId");
 
                     b.HasIndex("AffiliateId", "ExpirationDate");
 
@@ -6524,6 +6534,250 @@ namespace Maalca.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("PushSubscriptions");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.QualityInspection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AffiliateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AssetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CertificateUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("DoneByTeamMemberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("InspectedAt")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("InventoryLotId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsPublic")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid?>("QualityPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Result")
+                        .IsRequired()
+                        .HasMaxLength(15)
+                        .HasColumnType("character varying(15)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("VehicleId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DoneByTeamMemberId");
+
+                    b.HasIndex("InventoryLotId");
+
+                    b.HasIndex("QualityPlanId");
+
+                    b.HasIndex("AffiliateId", "InspectedAt");
+
+                    b.HasIndex("AssetId", "InspectedAt");
+
+                    b.HasIndex("VehicleId", "InspectedAt");
+
+                    b.ToTable("QualityInspections", t =>
+                        {
+                            t.HasCheckConstraint("CK_QualityInspection_OneSubject", "num_nonnulls(\"AssetId\", \"VehicleId\", \"InventoryLotId\") <= 1");
+
+                            t.HasCheckConstraint("CK_QualityInspection_Result", "\"Result\" IN ('pass', 'fail', 'observations')");
+                        });
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.QualityParameter", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("IsRequired")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("number");
+
+                    b.Property<decimal?>("Max")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<decimal?>("Min")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("NameEn")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid>("QualityPlanId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Unit")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QualityPlanId", "SortOrder");
+
+                    b.ToTable("QualityParameters", t =>
+                        {
+                            t.HasCheckConstraint("CK_QualityParameter_Kind", "\"Kind\" IN ('number', 'check')");
+                        });
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.QualityPlan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AffiliateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<int?>("IntervalDays")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("InventoryItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("IsDemo")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsPublic")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("NameEn")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InventoryItemId");
+
+                    b.HasIndex("AffiliateId", "IsActive");
+
+                    b.ToTable("QualityPlans", t =>
+                        {
+                            t.HasCheckConstraint("CK_QualityPlan_Interval", "\"IntervalDays\" IS NULL OR \"IntervalDays\" BETWEEN 1 AND 3650");
+                        });
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.QualityReading", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool?>("CheckValue")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("Conforms")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal?>("NumericValue")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<Guid>("QualityInspectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("QualityParameterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QualityParameterId");
+
+                    b.HasIndex("QualityInspectionId", "QualityParameterId")
+                        .IsUnique();
+
+                    b.ToTable("QualityReadings");
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.QueueEntry", b =>
@@ -10247,6 +10501,11 @@ namespace Maalca.Infrastructure.Migrations
                         .HasForeignKey("OrderId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("Maalca.Domain.Entities.QualityPlan", null)
+                        .WithMany()
+                        .HasForeignKey("QualityPlanId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Maalca.Domain.Entities.InventoryReceiptLine", "ReceiptLine")
                         .WithMany()
                         .HasForeignKey("ReceiptLineId")
@@ -10864,6 +11123,11 @@ namespace Maalca.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Maalca.Domain.Entities.QualityPlan", null)
+                        .WithMany()
+                        .HasForeignKey("DefaultQualityPlanId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Affiliate");
                 });
 
@@ -11378,6 +11642,88 @@ namespace Maalca.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Affiliate");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.QualityInspection", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", null)
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.Asset", "Asset")
+                        .WithMany()
+                        .HasForeignKey("AssetId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Maalca.Domain.Entities.TeamMember", null)
+                        .WithMany()
+                        .HasForeignKey("DoneByTeamMemberId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.InventoryLot", null)
+                        .WithMany()
+                        .HasForeignKey("InventoryLotId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Maalca.Domain.Entities.QualityPlan", "QualityPlan")
+                        .WithMany()
+                        .HasForeignKey("QualityPlanId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Maalca.Domain.Entities.Vehicle", null)
+                        .WithMany()
+                        .HasForeignKey("VehicleId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Asset");
+
+                    b.Navigation("QualityPlan");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.QualityParameter", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.QualityPlan", "QualityPlan")
+                        .WithMany("Parameters")
+                        .HasForeignKey("QualityPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("QualityPlan");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.QualityPlan", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.Affiliate", null)
+                        .WithMany()
+                        .HasForeignKey("AffiliateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.InventoryItem", "InventoryItem")
+                        .WithMany()
+                        .HasForeignKey("InventoryItemId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("InventoryItem");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.QualityReading", b =>
+                {
+                    b.HasOne("Maalca.Domain.Entities.QualityInspection", null)
+                        .WithMany("Readings")
+                        .HasForeignKey("QualityInspectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Maalca.Domain.Entities.QualityParameter", "QualityParameter")
+                        .WithMany()
+                        .HasForeignKey("QualityParameterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("QualityParameter");
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.QueueEntry", b =>
@@ -12299,6 +12645,16 @@ namespace Maalca.Infrastructure.Migrations
             modelBuilder.Entity("Maalca.Domain.Entities.Proposal", b =>
                 {
                     b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.QualityInspection", b =>
+                {
+                    b.Navigation("Readings");
+                });
+
+            modelBuilder.Entity("Maalca.Domain.Entities.QualityPlan", b =>
+                {
+                    b.Navigation("Parameters");
                 });
 
             modelBuilder.Entity("Maalca.Domain.Entities.Recipe", b =>

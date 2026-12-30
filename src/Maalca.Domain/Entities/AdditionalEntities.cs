@@ -167,6 +167,8 @@ public class InventoryItem : AuditableEntity
     public int? WarrantyMonths { get; set; }
     /// <summary>La unidad vendida o rentada necesita instalación (crea la orden de instalación en la fase de órdenes).</summary>
     public bool RequiresInstallation { get; set; }
+    /// <summary>Plan de Calidad que reciben sus equipos (mantenimiento preventivo); cada equipo puede tener otro.</summary>
+    public Guid? DefaultQualityPlanId { get; set; }
 
     public Affiliate? Affiliate { get; set; }
     public ICollection<InventoryMovement> Movements { get; set; } = new List<InventoryMovement>();

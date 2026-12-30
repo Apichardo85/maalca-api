@@ -1,4 +1,5 @@
 using Maalca.Application.Inventory;
+using Maalca.Application.Quality;
 using Maalca.Domain.Entities;
 using Maalca.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -12,11 +13,18 @@ public record UpsertCustomerSiteRequest(string Name, string? Address = null, dec
 
 public record AssetRowDto(Guid Id, Guid InventoryItemId, string ItemName, string SerialNumber, string Status, string Ownership,
     Guid? CustomerId, string? CustomerName, Guid? CustomerSiteId, string? SiteName, string? LocationNote,
-    DateOnly? InstalledAt, DateOnly? WarrantyUntil, bool UnderWarranty, string? HealthOverride, bool IsDemo);
+    DateOnly? InstalledAt, DateOnly? WarrantyUntil, bool UnderWarranty, string? HealthOverride, bool IsDemo,
+    string Health = AssetHealthStates.Ok, DateOnly? NextServiceDue = null);
 public record AssetEventDto(Guid Id, string Type, DateTime OccurredAt, string? Notes, string? CreatedBy,
     Guid? CustomerId, string? CustomerName, Guid? CustomerSiteId, string? SiteName, Guid? OrderId, Guid? InvoiceId);
 public record AssetDetailDto(AssetRowDto Asset, Guid? ResponsibleTeamMemberId, string? ResponsibleName, string? Notes,
-    Guid? OrderId, Guid? InvoiceId, IReadOnlyList<AssetEventDto> Events);
+    Guid? OrderId, Guid? InvoiceId, IReadOnlyList<AssetEventDto> Events,
+    Guid? QualityPlanId = null, string? QualityPlanName = null, bool QualityPlanIsOwn = false, int? QualityPlanIntervalDays = null,
+    bool ServiceOverdue = false, IReadOnlyList<string>? HealthReasons = null, IReadOnlyList<QualityInspectionDto>? Inspections = null);
+/// <summary>Lo de equipos en la ficha del producto: garantía, instalación y plan de Calidad por defecto.</summary>
+public record ItemEquipmentSettingsDto(Guid InventoryItemId, int? WarrantyMonths, bool RequiresInstallation, Guid? DefaultQualityPlanId,
+    string? DefaultQualityPlanName);
+public record ItemEquipmentSettingsRequest(int? WarrantyMonths, bool RequiresInstallation, Guid? DefaultQualityPlanId);
 public record AssetPageDto(IReadOnlyList<AssetRowDto> Items, int Total, int Page, int PageSize);
 
 /// <summary>
@@ -31,7 +39,8 @@ public record UpdateAssetRequest(
     DateOnly? InstalledAt = null, bool ClearInstalledAt = false,
     DateOnly? WarrantyUntil = null, bool ClearWarranty = false,
     string? HealthOverride = null, bool ClearHealthOverride = false,
-    string? Notes = null);
+    string? Notes = null,
+    Guid? QualityPlanId = null, bool ClearQualityPlan = false);
 public record AddAssetNoteRequest(string Notes);
 
 /// <summary>
@@ -42,6 +51,7 @@ public record AddAssetNoteRequest(string Notes);
 public class EquipmentService(AppDbContext db)
 {
     public const int MaxPageSize = 100;
+    public const int MaxHealthScan = 5000;
 
     // ── Sedes del cliente ────────────────────────────────────────────────────
 
@@ -106,7 +116,7 @@ public class EquipmentService(AppDbContext db)
 
     /// <summary>Lista de equipos (todas las unidades con serie del negocio) con filtros; la pantalla filtra por propiedad.</summary>
     public async Task<AssetPageDto> ListAsync(Guid affiliateId, Guid? customerId = null, Guid? siteId = null, string? ownership = null,
-        string? status = null, string? q = null, int page = 1, int pageSize = 50)
+        string? status = null, string? q = null, int page = 1, int pageSize = 50, string? health = null)
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, MaxPageSize);
@@ -121,11 +131,31 @@ public class EquipmentService(AppDbContext db)
             query = query.Where(a => EF.Functions.ILike(a.SerialNumber, term) || EF.Functions.ILike(a.InventoryItem!.Name, term)
                 || (a.Customer != null && EF.Functions.ILike(a.Customer.Name, term)));
         }
-        var total = await query.CountAsync();
         var today = await TodayAsync(affiliateId);
-        var rows = await query
-            .OrderBy(a => a.InventoryItem!.Name).ThenBy(a => a.SerialNumber)
-            .Skip((page - 1) * pageSize).Take(pageSize)
+        query = query.OrderBy(a => a.InventoryItem!.Name).ThenBy(a => a.SerialNumber);
+        Dictionary<Guid, AssetHealthResult> healthById;
+        int total;
+        IQueryable<Asset> pageQuery;
+        if (!string.IsNullOrWhiteSpace(health))
+        {
+            // La salud no se guarda: se calcula para todo lo filtrado y se pagina en memoria (tope de seguridad).
+            if (!AssetHealthStates.IsValid(health)) throw new InventoryRuleException("Salud inválida: ok, attention, down u out_of_service.");
+            var facts = await AssetHealthCalculator.FactsAsync(db, query.Take(MaxHealthScan));
+            var order = await query.Take(MaxHealthScan).Select(a => a.Id).ToListAsync();
+            var matching = order.Where(id => AssetHealthCalculator.Compute(facts[id], today).Health == health).ToList();
+            total = matching.Count;
+            var pageIds = matching.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+            healthById = pageIds.ToDictionary(id => id, id => AssetHealthCalculator.Compute(facts[id], today));
+            pageQuery = query.Where(a => pageIds.Contains(a.Id));
+        }
+        else
+        {
+            total = await query.CountAsync();
+            pageQuery = query.Skip((page - 1) * pageSize).Take(pageSize);
+            var facts = await AssetHealthCalculator.FactsAsync(db, pageQuery);
+            healthById = facts.ToDictionary(kv => kv.Key, kv => AssetHealthCalculator.Compute(kv.Value, today));
+        }
+        var rows = await pageQuery
             .Select(a => new
             {
                 a.Id, a.InventoryItemId, ItemName = a.InventoryItem!.Name, a.SerialNumber, a.Status, a.Ownership, a.CustomerId,
@@ -136,7 +166,8 @@ public class EquipmentService(AppDbContext db)
             .ToListAsync();
         return new AssetPageDto(rows.Select(a => new AssetRowDto(a.Id, a.InventoryItemId, a.ItemName, a.SerialNumber, a.Status,
             a.Ownership, a.CustomerId, a.CustomerName, a.CustomerSiteId, a.SiteName, a.LocationNote, a.InstalledAt, a.WarrantyUntil,
-            a.WarrantyUntil is { } w && w >= today, a.HealthOverride, a.IsDemo)).ToList(), total, page, pageSize);
+            a.WarrantyUntil is { } w && w >= today, a.HealthOverride, a.IsDemo,
+            healthById.TryGetValue(a.Id, out var h) ? h.Health : AssetHealthStates.Ok, h?.NextServiceDue)).ToList(), total, page, pageSize);
     }
 
     public async Task<AssetDetailDto?> GetAsync(Guid affiliateId, Guid assetId)
@@ -158,7 +189,15 @@ public class EquipmentService(AppDbContext db)
                 e.CustomerSiteId, db.CustomerSites.Where(s => s.Id == e.CustomerSiteId).Select(s => s.Name).FirstOrDefault(),
                 e.OrderId, e.InvoiceId))
             .ToListAsync();
-        return new AssetDetailDto(Row(a, today), a.ResponsibleTeamMemberId, responsible, a.Notes, a.OrderId, a.InvoiceId, events);
+        var facts = (await AssetHealthCalculator.FactsAsync(db, db.Assets.AsNoTracking().Where(x => x.Id == assetId)))[assetId];
+        var health = AssetHealthCalculator.Compute(facts, today);
+        var planName = facts.PlanId is { } pid
+            ? await db.QualityPlans.AsNoTracking().Where(p => p.Id == pid).Select(p => p.Name).FirstOrDefaultAsync()
+            : null;
+        var inspections = await new QualityService(db).ListInspectionsAsync(affiliateId, assetId: assetId, take: 20);
+        return new AssetDetailDto(Row(a, today, health), a.ResponsibleTeamMemberId, responsible, a.Notes, a.OrderId, a.InvoiceId, events,
+            facts.PlanId, planName, a.QualityPlanId != null && a.QualityPlanId == facts.PlanId, facts.PlanIntervalDays,
+            health.ServiceOverdue, health.Reasons, inspections);
     }
 
     public async Task<AssetDetailDto?> UpdateAsync(Guid affiliateId, Guid assetId, UpdateAssetRequest r, string? actor)
@@ -205,6 +244,13 @@ public class EquipmentService(AppDbContext db)
             a.HealthOverride = h;
         }
         if (r.Notes is not null) a.Notes = Cut(r.Notes, 1000);
+        if (r.ClearQualityPlan) a.QualityPlanId = null;
+        else if (r.QualityPlanId is { } qp)
+        {
+            if (!await db.QualityPlans.AnyAsync(p => p.Id == qp && p.AffiliateId == affiliateId && p.IsActive))
+                throw new InventoryRuleException("Plan de Calidad no encontrado o inactivo.");
+            a.QualityPlanId = qp;
+        }
         a.UpdatedAt = DateTime.UtcNow;
         a.UpdatedBy = actor;
 
@@ -229,6 +275,31 @@ public class EquipmentService(AppDbContext db)
         return await GetAsync(affiliateId, assetId);
     }
 
+    // ── Ficha del producto (equipos) ─────────────────────────────────────────
+
+    public async Task<ItemEquipmentSettingsDto?> GetItemSettingsAsync(Guid affiliateId, Guid itemId) =>
+        await db.InventoryItems.AsNoTracking()
+            .Where(i => i.Id == itemId && i.AffiliateId == affiliateId)
+            .Select(i => new ItemEquipmentSettingsDto(i.Id, i.WarrantyMonths, i.RequiresInstallation, i.DefaultQualityPlanId,
+                db.QualityPlans.Where(p => p.Id == i.DefaultQualityPlanId).Select(p => p.Name).FirstOrDefault()))
+            .FirstOrDefaultAsync();
+
+    /// <summary>Reemplaza garantía, instalación y plan por defecto. La garantía nueva vale para las ventas siguientes.</summary>
+    public async Task<ItemEquipmentSettingsDto?> UpdateItemSettingsAsync(Guid affiliateId, Guid itemId, ItemEquipmentSettingsRequest r, string? actor)
+    {
+        if (r.WarrantyMonths is < 0 or > 240) throw new InventoryRuleException("La garantía va de 0 a 240 meses.");
+        var item = await db.InventoryItems.FirstOrDefaultAsync(i => i.Id == itemId && i.AffiliateId == affiliateId);
+        if (item is null) return null;
+        if (r.DefaultQualityPlanId is { } pid && !await db.QualityPlans.AnyAsync(p => p.Id == pid && p.AffiliateId == affiliateId && p.IsActive))
+            throw new InventoryRuleException("Plan de Calidad no encontrado o inactivo.");
+        item.WarrantyMonths = r.WarrantyMonths is 0 ? null : r.WarrantyMonths;
+        item.RequiresInstallation = r.RequiresInstallation;
+        item.DefaultQualityPlanId = r.DefaultQualityPlanId;
+        item.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        return await GetItemSettingsAsync(affiliateId, itemId);
+    }
+
     private void AddEvent(Asset a, string type, string? actor, string? notes) =>
         db.AssetEvents.Add(new AssetEvent
         {
@@ -236,10 +307,10 @@ public class EquipmentService(AppDbContext db)
             CustomerId = a.CustomerId, CustomerSiteId = a.CustomerSiteId,
         });
 
-    private static AssetRowDto Row(Asset a, DateOnly today) =>
+    private static AssetRowDto Row(Asset a, DateOnly today, AssetHealthResult health) =>
         new(a.Id, a.InventoryItemId, a.InventoryItem?.Name ?? "", a.SerialNumber, a.Status, a.Ownership, a.CustomerId, a.Customer?.Name,
             a.CustomerSiteId, a.CustomerSite?.Name, a.LocationNote, a.InstalledAt, a.WarrantyUntil,
-            a.WarrantyUntil is { } w && w >= today, a.HealthOverride, a.IsDemo);
+            a.WarrantyUntil is { } w && w >= today, a.HealthOverride, a.IsDemo, health.Health, health.NextServiceDue);
 
     private async Task<DateOnly> TodayAsync(Guid affiliateId) =>
         StockLedger.Today(await db.Affiliates.AsNoTracking().Where(x => x.Id == affiliateId).Select(x => x.Timezone).FirstOrDefaultAsync());

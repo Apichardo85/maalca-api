@@ -173,6 +173,8 @@ public class Asset : AuditableEntity
     public DateOnly? WarrantyUntil { get; set; }
     /// <summary>Marca a mano del dueño: "out_of_service" lo deja caído aunque las inspecciones digan otra cosa. Null = calculada.</summary>
     public string? HealthOverride { get; set; }
+    /// <summary>Plan de Calidad propio de este equipo; null = el plan por defecto de su producto.</summary>
+    public Guid? QualityPlanId { get; set; }
 
     public Affiliate? Affiliate { get; set; }
     public InventoryItem? InventoryItem { get; set; }

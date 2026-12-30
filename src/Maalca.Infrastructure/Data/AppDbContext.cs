@@ -25,6 +25,10 @@ public class AppDbContext : DbContext
     public DbSet<Asset> Assets => Set<Asset>();
     public DbSet<CustomerSite> CustomerSites => Set<CustomerSite>();
     public DbSet<AssetEvent> AssetEvents => Set<AssetEvent>();
+    public DbSet<QualityPlan> QualityPlans => Set<QualityPlan>();
+    public DbSet<QualityParameter> QualityParameters => Set<QualityParameter>();
+    public DbSet<QualityInspection> QualityInspections => Set<QualityInspection>();
+    public DbSet<QualityReading> QualityReadings => Set<QualityReading>();
     public DbSet<ProductIngredient> ProductIngredients => Set<ProductIngredient>();
     public DbSet<Recipe> Recipes => Set<Recipe>();
     public DbSet<RecipeIngredient> RecipeIngredients => Set<RecipeIngredient>();
@@ -1694,6 +1698,7 @@ public class AppDbContext : DbContext
         {
             entity.HasKey(e => e.Id);
             entity.Property(e => e.RequiresInstallation).HasDefaultValue(false);
+            entity.HasOne<QualityPlan>().WithMany().HasForeignKey(e => e.DefaultQualityPlanId).OnDelete(DeleteBehavior.SetNull);
             entity.Property(e => e.Name).IsRequired();
             entity.Property(e => e.UnitPrice).HasPrecision(18, 2);
             entity.Property(e => e.CompareAtPrice).HasPrecision(18, 2);
@@ -1834,6 +1839,7 @@ public class AppDbContext : DbContext
             entity.HasOne(e => e.Customer).WithMany().HasForeignKey(e => e.CustomerId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne(e => e.CustomerSite).WithMany().HasForeignKey(e => e.CustomerSiteId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne<TeamMember>().WithMany().HasForeignKey(e => e.ResponsibleTeamMemberId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne<QualityPlan>().WithMany().HasForeignKey(e => e.QualityPlanId).OnDelete(DeleteBehavior.SetNull);
             entity.HasIndex(e => new { e.InventoryItemId, e.SerialNumber }).IsUnique();
             entity.HasIndex(e => new { e.AffiliateId, e.Status });
             entity.HasIndex(e => new { e.AffiliateId, e.CustomerId });
@@ -1882,6 +1888,66 @@ public class AppDbContext : DbContext
                     "\"Type\" IN ('received', 'sold', 'returned', 'assigned', 'moved', 'installed', 'retired', 'note')");
                 t.HasCheckConstraint("CK_AssetEvent_OneSource", "num_nonnulls(\"OrderId\", \"InvoiceId\") <= 1");
             });
+        });
+
+        // Calidad genérica (Equipos E2): planes, parámetros, inspecciones y lecturas. El sujeto de la inspección va por
+        // llave explícita, como mucho una (ninguna = el negocio). Los sujetos borrados se llevan sus inspecciones.
+        modelBuilder.Entity<QualityPlan>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).HasMaxLength(120).IsRequired();
+            entity.Property(e => e.NameEn).HasMaxLength(120);
+            entity.Property(e => e.Description).HasMaxLength(1000);
+            entity.Property(e => e.IsActive).HasDefaultValue(true);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.InventoryItem).WithMany().HasForeignKey(e => e.InventoryItemId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => new { e.AffiliateId, e.IsActive });
+            entity.ToTable(t => t.HasCheckConstraint("CK_QualityPlan_Interval", "\"IntervalDays\" IS NULL OR \"IntervalDays\" BETWEEN 1 AND 3650"));
+        });
+        modelBuilder.Entity<QualityParameter>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Name).HasMaxLength(120).IsRequired();
+            entity.Property(e => e.NameEn).HasMaxLength(120);
+            entity.Property(e => e.Unit).HasMaxLength(30);
+            entity.Property(e => e.Kind).HasMaxLength(10).HasDefaultValue(QualityParameterKinds.Number);
+            entity.Property(e => e.Min).HasPrecision(18, 4);
+            entity.Property(e => e.Max).HasPrecision(18, 4);
+            entity.Property(e => e.IsRequired).HasDefaultValue(true);
+            entity.Property(e => e.IsActive).HasDefaultValue(true);
+            entity.HasOne(e => e.QualityPlan).WithMany(p => p.Parameters).HasForeignKey(e => e.QualityPlanId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasIndex(e => new { e.QualityPlanId, e.SortOrder });
+            entity.ToTable(t => t.HasCheckConstraint("CK_QualityParameter_Kind", "\"Kind\" IN ('number', 'check')"));
+        });
+        modelBuilder.Entity<QualityInspection>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Result).HasMaxLength(15).IsRequired();
+            entity.Property(e => e.CertificateUrl).HasMaxLength(500);
+            entity.Property(e => e.Notes).HasMaxLength(2000);
+            entity.HasOne<Affiliate>().WithMany().HasForeignKey(e => e.AffiliateId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.QualityPlan).WithMany().HasForeignKey(e => e.QualityPlanId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(e => e.Asset).WithMany().HasForeignKey(e => e.AssetId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<Vehicle>().WithMany().HasForeignKey(e => e.VehicleId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<InventoryLot>().WithMany().HasForeignKey(e => e.InventoryLotId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<TeamMember>().WithMany().HasForeignKey(e => e.DoneByTeamMemberId).OnDelete(DeleteBehavior.SetNull);
+            entity.HasIndex(e => new { e.AffiliateId, e.InspectedAt });
+            entity.HasIndex(e => new { e.AssetId, e.InspectedAt });
+            entity.HasIndex(e => new { e.VehicleId, e.InspectedAt });
+            entity.HasIndex(e => e.InventoryLotId);
+            entity.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_QualityInspection_Result", "\"Result\" IN ('pass', 'fail', 'observations')");
+                t.HasCheckConstraint("CK_QualityInspection_OneSubject", "num_nonnulls(\"AssetId\", \"VehicleId\", \"InventoryLotId\") <= 1");
+            });
+        });
+        modelBuilder.Entity<QualityReading>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.NumericValue).HasPrecision(18, 4);
+            entity.HasOne<QualityInspection>().WithMany(i => i.Readings).HasForeignKey(e => e.QualityInspectionId).OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(e => e.QualityParameter).WithMany().HasForeignKey(e => e.QualityParameterId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => new { e.QualityInspectionId, e.QualityParameterId }).IsUnique();
         });
 
         // ── MaalCa Comunidad (Fase 1): Recipe / RecipeIngredient / Combo / ComboServing ──

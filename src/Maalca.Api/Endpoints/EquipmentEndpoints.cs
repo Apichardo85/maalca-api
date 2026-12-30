@@ -29,8 +29,12 @@ public static class EquipmentEndpoints
 
         // ── Equipos ──
         app.MapGet($"{b}/assets", (HttpContext ctx, AppDbContext db, EquipmentService svc, Guid id, Guid? customerId, Guid? siteId,
-                string? ownership, string? status, string? q, int? page, int? pageSize) =>
-            Read(ctx, db, id, async () => Results.Ok(await svc.ListAsync(id, customerId, siteId, ownership, status, q, page ?? 1, pageSize ?? 50))));
+                string? ownership, string? status, string? q, int? page, int? pageSize, string? health) =>
+            Read(ctx, db, id, async () =>
+            {
+                try { return Results.Ok(await svc.ListAsync(id, customerId, siteId, ownership, status, q, page ?? 1, pageSize ?? 50, health)); }
+                catch (InventoryRuleException ex) { return Invalid(ex.Message); }
+            }));
 
         app.MapGet($"{b}/assets/{{assetId:guid}}", (HttpContext ctx, AppDbContext db, EquipmentService svc, Guid id, Guid assetId) =>
             Read(ctx, db, id, async () => Found(await svc.GetAsync(id, assetId))));
@@ -40,6 +44,13 @@ public static class EquipmentEndpoints
 
         app.MapPost($"{b}/assets/{{assetId:guid}}/notes", (HttpContext ctx, AppDbContext db, EquipmentService svc, Guid id, Guid assetId, AddAssetNoteRequest body) =>
             Write(ctx, id, async () => await ModuleOnAsync(db, id) ? Found(await svc.AddNoteAsync(id, assetId, body, Actor(ctx))) : ModuleOff()));
+
+        // ── Ficha del producto: garantía, instalación y plan de Calidad por defecto ──
+        app.MapGet($"{b}/inventory-items/{{itemId:guid}}/equipment", (HttpContext ctx, AppDbContext db, EquipmentService svc, Guid id, Guid itemId) =>
+            Read(ctx, db, id, async () => Found(await svc.GetItemSettingsAsync(id, itemId))));
+
+        app.MapPut($"{b}/inventory-items/{{itemId:guid}}/equipment", (HttpContext ctx, AppDbContext db, EquipmentService svc, Guid id, Guid itemId, ItemEquipmentSettingsRequest body) =>
+            Write(ctx, id, async () => await ModuleOnAsync(db, id) ? Found(await svc.UpdateItemSettingsAsync(id, itemId, body, Actor(ctx))) : ModuleOff()));
     }
 
     private static async Task<bool> ModuleOnAsync(AppDbContext db, Guid id)
