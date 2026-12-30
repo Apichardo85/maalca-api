@@ -280,7 +280,7 @@ public class WorkOrderTests(TestDatabase database) : IClassFixture<TestDatabase>
         Assert.Contains("CK_InventoryMovement_OneSource", ex.InnerException?.Message);
     }
 
-    private static EquipmentMaintenanceNotifier Notifier(Maalca.Infrastructure.Data.AppDbContext db) => new(db, Silent<IOwnerNotificationService>(), null);
+    private static EquipmentMaintenanceNotifier Notifier(Maalca.Infrastructure.Data.AppDbContext db) => new(db, Silent<IOwnerNotificationService>(), null, null);
 
     private static T Silent<T>() where T : class => DispatchProxy.Create<T, StockLedgerTests.SilentProxy>();
 }

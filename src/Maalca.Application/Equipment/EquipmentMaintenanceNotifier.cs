@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Maalca.Application.Common;
 using Maalca.Application.Common.Interfaces;
 using Maalca.Application.Inventory;
@@ -13,11 +14,12 @@ public record PreventiveCreated(Guid AffiliateId, IReadOnlyList<Guid> WorkOrderI
 /// <summary>
 /// Aviso diario de preventivos (Equipos E3). Para cada negocio con el módulo "equipment" y su hora local pasada de las
 /// 7:00, crea la orden preventiva de cada equipo en manos de un cliente cuyo próximo servicio cae dentro de los días de
-/// anticipación del negocio (EquipmentPreventiveLeadDays), y le avisa al dueño. Una sola preventiva abierta por equipo
+/// anticipación del negocio (EquipmentPreventiveLeadDays), y le avisa al dueño (campana, push y correo con la lista). Una sola preventiva abierta por equipo
 /// (índice único IX_WorkOrders_OneOpenPerAsset), así que correrlo cada hora, o dos veces a la vez, no duplica.
 /// Al terminar la orden, su inspección mueve el próximo servicio y el ciclo sigue.
 /// </summary>
-public class EquipmentMaintenanceNotifier(AppDbContext db, IOwnerNotificationService owner, ILogger<EquipmentMaintenanceNotifier>? logger)
+public class EquipmentMaintenanceNotifier(
+    AppDbContext db, IOwnerNotificationService owner, IHttpClientFactory? http, ILogger<EquipmentMaintenanceNotifier>? logger)
 {
     public const int SendFromLocalHour = 7;
 
@@ -49,8 +51,13 @@ public class EquipmentMaintenanceNotifier(AppDbContext db, IOwnerNotificationSer
             if (due.Count == 0) continue;
 
             var info = await db.Assets.AsNoTracking().Where(a => due.Contains(a.Id))
-                .Select(a => new { a.Id, a.CustomerId, a.CustomerSiteId, a.SerialNumber, ItemName = a.InventoryItem!.Name }).ToListAsync(ct);
+                .Select(a => new
+                {
+                    a.Id, a.CustomerId, a.CustomerSiteId, a.SerialNumber, ItemName = a.InventoryItem!.Name,
+                    CustomerName = a.Customer != null ? a.Customer.Name : null, SiteName = a.CustomerSite != null ? a.CustomerSite.Name : null,
+                }).ToListAsync(ct);
             var ids = new List<Guid>();
+            var lines = new List<PreventiveEmailLine>();
             foreach (var a in info)
             {
                 var f = facts[a.Id];
@@ -66,6 +73,7 @@ public class EquipmentMaintenanceNotifier(AppDbContext db, IOwnerNotificationSer
                 {
                     await db.SaveChangesAsync(ct);
                     ids.Add(wo.Id);
+                    lines.Add(new PreventiveEmailLine(a.ItemName, a.SerialNumber, a.CustomerName, a.SiteName, wo.ScheduledFor, wo.ScheduledFor is { } d && d < today));
                 }
                 catch (DbUpdateException)
                 {
@@ -83,7 +91,45 @@ public class EquipmentMaintenanceNotifier(AppDbContext db, IOwnerNotificationSer
                     "work-orders", null);
             }
             catch (Exception ex) { logger?.LogWarning(ex, "[EquipmentMaintenance] campana/push falló para {AffiliateId}", affiliate.Id); }
+            await EmailAsync(affiliate.Name, affiliate.Slug, affiliate.Language,
+                string.IsNullOrWhiteSpace(affiliate.NotificationEmail) ? affiliate.ContactEmail : affiliate.NotificationEmail,
+                lines.OrderBy(l => l.DueOn).ToList(), ct);
         }
         return created;
+    }
+
+    private record PreventiveEmailLine(string ItemName, string SerialNumber, string? CustomerName, string? SiteName, DateOnly? DueOn, bool Overdue);
+
+    // Mismo contrato que el resto de /api/internal/notifications/*: secreto compartido; si falla queda en el log, no se reintenta
+    // (la orden ya existe y el dueño la ve en el tablero).
+    private async Task EmailAsync(string businessName, string? slug, string? language, string? to, IReadOnlyList<PreventiveEmailLine> lines, CancellationToken ct)
+    {
+        var baseUrl = Environment.GetEnvironmentVariable("MAALCA_WEB_URL");
+        var secret = Environment.GetEnvironmentVariable("INTERNAL_NOTIFICATIONS_SECRET");
+        if (http is null || lines.Count == 0 || string.IsNullOrWhiteSpace(to) || string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(secret)) return;
+        try
+        {
+            var client = http.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(10);
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl.TrimEnd('/')}/api/internal/notifications/equipment-preventive")
+            {
+                Content = JsonContent.Create(new
+                {
+                    to,
+                    businessName,
+                    slug,
+                    language = language == "en" ? "en" : "es",
+                    lines = lines.Select(l => new
+                    {
+                        l.ItemName, l.SerialNumber, l.CustomerName, l.SiteName, dueOn = l.DueOn?.ToString("yyyy-MM-dd"), l.Overdue,
+                    }),
+                }),
+            };
+            request.Headers.Add("X-Internal-Secret", secret);
+            var response = await client.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+                logger?.LogInformation("[EquipmentMaintenance] correo no enviado ({Status})", response.StatusCode);
+        }
+        catch (Exception ex) { logger?.LogWarning(ex, "[EquipmentMaintenance] correo falló"); }
     }
 }

@@ -51,6 +51,26 @@ public static class EquipmentEndpoints
 
         app.MapPut($"{b}/inventory-items/{{itemId:guid}}/equipment", (HttpContext ctx, AppDbContext db, EquipmentService svc, Guid id, Guid itemId, ItemEquipmentSettingsRequest body) =>
             Write(ctx, id, async () => await ModuleOnAsync(db, id) ? Found(await svc.UpdateItemSettingsAsync(id, itemId, body, Actor(ctx))) : ModuleOff()));
+
+        // ── Ejemplo (demo) de Equipos: lo carga y lo quita el dueño desde la pantalla de Equipos ──
+        app.MapGet($"{b}/equipment-demo", (HttpContext ctx, AppDbContext db, EquipmentDemoService svc, Guid id) =>
+            Read(ctx, db, id, async () => Results.Ok(await svc.StatusAsync(id))));
+
+        app.MapPost($"{b}/equipment-demo", (HttpContext ctx, AppDbContext db, EquipmentDemoService svc, Guid id) =>
+            Write(ctx, id, async () =>
+            {
+                if (!await ModuleOnAsync(db, id)) return ModuleOff();
+                await svc.LoadAsync(id, Actor(ctx));
+                return Results.Ok(await svc.StatusAsync(id));
+            }));
+
+        app.MapDelete($"{b}/equipment-demo", (HttpContext ctx, AppDbContext db, EquipmentDemoService svc, Guid id) =>
+            Write(ctx, id, async () =>
+            {
+                if (!await ModuleOnAsync(db, id)) return ModuleOff();
+                await svc.ClearAsync(id);
+                return Results.Ok(await svc.StatusAsync(id));
+            }));
     }
 
     private static async Task<bool> ModuleOnAsync(AppDbContext db, Guid id)

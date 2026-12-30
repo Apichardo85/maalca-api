@@ -17,7 +17,7 @@ public record CreateAssetRentalRequest(Guid AssetId, Guid CustomerId, DateOnly S
 /// <summary>CreateRemovalOrder = false: el cliente lo trajo y entra a bodega ahora mismo, sin orden de retiro.</summary>
 public record EndAssetRentalRequest(DateOnly? EndedOn = null, decimal? DepositReturned = null, bool CreateRemovalOrder = true, string? Notes = null);
 public record RentalPeriodDto(Guid AssetRentalId, string AssetLabel, Guid CustomerId, string CustomerName, DateOnly PeriodStart, DateOnly PeriodEnd,
-    decimal Amount, bool Prorated);
+    decimal Amount, bool Prorated, bool IsDemo = false);
 public record BillRentalPeriod(Guid AssetRentalId, DateOnly PeriodStart);
 /// <summary>Periods null = todo lo que está por facturar.</summary>
 public record BillRentalsRequest(IReadOnlyList<BillRentalPeriod>? Periods = null);
@@ -55,7 +55,7 @@ public class RentalService(AppDbContext db, IAuditLogService? audit = null)
         var today = await TodayAsync(affiliateId);
         var rentals = await Query().Where(r => r.AffiliateId == affiliateId && r.Status != AssetRentalStatuses.Canceled).ToListAsync();
         return rentals.SelectMany(r => Pending(r, today).Select(p => new RentalPeriodDto(r.Id, Label(r.Asset), r.CustomerId, r.Customer?.Name ?? "",
-                p.Start, p.End, p.Amount, p.Prorated)))
+                p.Start, p.End, p.Amount, p.Prorated, r.IsDemo)))
             .OrderBy(p => p.PeriodStart).ThenBy(p => p.CustomerName).ToList();
     }
 
@@ -229,6 +229,12 @@ public class RentalService(AppDbContext db, IAuditLogService? audit = null)
             foreach (var p in Pending(rental, today))
             {
                 if (wanted is not null && !wanted.Contains((rental.Id, p.Start))) continue;
+                // Una renta de ejemplo enseña "Por facturar" pero nunca crea una cuenta por cobrar real.
+                if (rental.IsDemo)
+                {
+                    if (wanted is not null) throw new InventoryRuleException("Es una renta de ejemplo: no se factura.");
+                    continue;
+                }
                 var label = Label(rental.Asset);
                 var (subtotal, tax, total) = DeliveryInvoicing.ApplyTax(p.Amount, settings.TaxMode, settings.TaxRate);
                 var invoice = new Invoice
